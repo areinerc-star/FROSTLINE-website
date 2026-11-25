@@ -33,14 +33,13 @@ export default function AdminPage() {
     }
   }
 
-  // Any status action means you have accepted the payment, which also marks the order's voucher as used.
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderRecord['status']) => {
     setError('')
     try {
       const res = await fetch('/api/admin/orders', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-admin-password': password },
-        body: JSON.stringify({ id: orderId, status: newStatus, verifyPayment: true }),
+        body: JSON.stringify({ id: orderId, status: newStatus, verifyPayment: newStatus === 'Processing' }),
       })
       const data = await res.json()
       if (!data.success) {
@@ -63,7 +62,7 @@ export default function AdminPage() {
         <span style={{ fontSize: '0.7rem', color: '#888888', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' }}>FROSTLINE MERCHANT PORTAL</span>
       </div>
 
-      {error && (
+      {error && !signedIn && (
         <div role="alert" style={{ maxWidth: '960px', margin: '0 auto 1rem', padding: '0.85rem 1rem', border: '1px solid #FF2E00', color: '#FFFFFF', fontSize: '0.82rem', fontWeight: 600 }}>
           {error}
         </div>
@@ -104,6 +103,7 @@ export default function AdminPage() {
             if (typeof window !== 'undefined') window.location.href = '/'
           }}
           orders={orders}
+          error={error}
           onUpdateOrderStatus={handleUpdateOrderStatus}
         />
       )}

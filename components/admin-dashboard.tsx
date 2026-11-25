@@ -21,6 +21,7 @@ interface AdminDashboardProps {
   isOpen: boolean
   onClose: () => void
   orders: AdminOrderRecord[]
+  error?: string
   onUpdateOrderStatus: (orderId: string, newStatus: OrderRecord['status'], note?: string) => void
 }
 
@@ -28,6 +29,7 @@ export function AdminDashboard({
   isOpen,
   onClose,
   orders,
+  error,
   onUpdateOrderStatus,
 }: AdminDashboardProps) {
   const [emailNotification, setEmailNotification] = useState<string | null>(null)
@@ -36,10 +38,12 @@ export function AdminDashboard({
   if (!isOpen) return null
 
   const totalRevenue = orders.reduce((sum, o) => sum + o.total, 0)
-  const pendingCount = orders.filter((o) => o.status === 'Processing' || o.status === ('Payment Pending' as any)).length
+  const pendingCount = orders.filter(needsPaymentConfirmation).length
 
   const handleStatusChange = (order: AdminOrderRecord, nextStatus: OrderRecord['status']) => {
     onUpdateOrderStatus(order.id, nextStatus)
+
+    if (nextStatus === 'Processing') return
 
     // Trigger simulated email notification popover
     setEmailNotification(
@@ -53,6 +57,7 @@ export function AdminDashboard({
 
   const filteredOrders = orders.filter((o) => {
     if (filterStatus === 'all') return true
+    if (filterStatus === 'pending-payment') return needsPaymentConfirmation(o)
     return o.status === filterStatus
   })
 
@@ -173,7 +178,8 @@ export function AdminDashboard({
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             {[
               { id: 'all', label: 'All' },
-              { id: 'Processing', label: 'Pending Payment' },
+              { id: 'pending-payment', label: 'Pending Payment' },
+              { id: 'Processing', label: 'New Orders' },
               { id: 'Preparing Shipment', label: 'Preparing' },
               { id: 'Delivered', label: 'Delivered' },
             ].map((st) => (
@@ -199,6 +205,10 @@ export function AdminDashboard({
             ))}
           </div>
         </div>
+
+        {error && (
+          <p role="alert" style={{ color: '#FF8B73', marginBottom: '1rem', fontSize: '0.85rem' }}>{error}</p>
+        )}
 
         {/* Transactions Table / List */}
         <div style={{ display: 'grid', gap: '1rem' }}>
@@ -293,7 +303,7 @@ export function AdminDashboard({
                     )}
                     {ord.paymentVerified !== undefined && (
                       <div style={{ color: ord.paymentVerified ? '#FFFFFF' : '#FF2E00', fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', marginTop: '0.2rem' }}>
-                        {ord.paymentVerified ? 'Payment verified' : 'Awaiting payment'}
+                        {ord.total === 0 ? 'No payment due' : ord.paymentVerified ? 'Payment confirmed' : 'Awaiting payment confirmation'}
                       </div>
                     )}
                   </div>
@@ -325,27 +335,33 @@ export function AdminDashboard({
                 {/* Status Advancement & Accept Action Bar */}
                 <div style={{ borderTop: '1px solid #262626', paddingTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.85rem' }}>
                   <div style={{ fontSize: '0.75rem', color: '#888888', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                    Update Status & Send Customer Email Alert:
+                    {needsPaymentConfirmation(ord)
+                      ? 'Match the order amount and reference with your receiving account before confirming.'
+                      : 'Update order status'}
                   </div>
 
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    {needsPaymentConfirmation(ord) && (
+                      <button
+                        onClick={() => handleStatusChange(ord, 'Processing')}
+                        style={actionBtnStyle(true)}
+                      >
+                        Confirm Payment Received
+                      </button>
+                    )}
                     <button
-                      onClick={() => handleStatusChange(ord, 'Processing')}
-                      style={actionBtnStyle(ord.status === 'Processing')}
-                    >
-                      1. Accept & Verify Payment
-                    </button>
-                    <button
+                      disabled={needsPaymentConfirmation(ord)}
                       onClick={() => handleStatusChange(ord, 'Preparing Shipment')}
                       style={actionBtnStyle(ord.status === 'Preparing Shipment')}
                     >
-                      2. Mark Preparing
+                      Mark Preparing
                     </button>
                     <button
+                      disabled={needsPaymentConfirmation(ord)}
                       onClick={() => handleStatusChange(ord, 'Delivered')}
                       style={actionBtnStyle(ord.status === 'Delivered')}
                     >
-                      3. Mark Shipped & Arrived
+                      Mark Shipped & Arrived
                     </button>
                   </div>
                 </div>
@@ -356,6 +372,10 @@ export function AdminDashboard({
       </div>
     </div>
   )
+}
+
+function needsPaymentConfirmation(order: AdminOrderRecord): boolean {
+  return order.total > 0 && order.paymentVerified !== true
 }
 
 const cardStyle: React.CSSProperties = {

@@ -39,7 +39,15 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ success: false, error: 'Unknown status.' }, { status: 400 })
     }
 
-    if (verifyPayment && !order.paymentVerified) {
+    const requiresPayment = order.total > 0 && !order.paymentVerified
+    if (requiresPayment && status !== 'Processing') {
+      return NextResponse.json(
+        { success: false, error: 'Confirm receipt of payment before preparing or shipping this order.' },
+        { status: 409 }
+      )
+    }
+
+    if (status === 'Processing' && verifyPayment === true && requiresPayment) {
       const voucher = order.voucherCode ? findVoucher(order.voucherCode) : undefined
       if (voucher && !(await consumeVoucher(voucher, order.id))) {
         return NextResponse.json(
