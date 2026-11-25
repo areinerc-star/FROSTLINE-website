@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { OrderRecord } from './account-modal'
 
 export interface AdminOrderRecord extends OrderRecord {
+  items: (OrderRecord['items'][number] & { size?: string; color?: string; fabric?: string })[]
   customerName: string
   customerEmail: string
   address: string
@@ -284,7 +285,7 @@ export function AdminDashboard({
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ color: '#666666', fontSize: '0.68rem', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 800, marginBottom: '0.2rem' }}>Total Amount</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#FFFFFF' }}>₱{ord.total.toLocaleString()}</div>
-                    <div style={{ color: '#888888', fontSize: '0.75rem' }}>{ord.items.length} item(s)</div>
+                    <div style={{ color: '#888888', fontSize: '0.75rem' }}>{ord.items?.length ?? 0} item(s)</div>
                     {ord.voucherCode && (
                       <div style={{ color: '#AAAAAA', fontSize: '0.75rem', marginTop: '0.2rem' }}>
                         Voucher <span style={{ fontFamily: 'monospace' }}>{ord.voucherCode}</span> −₱{(ord.discount ?? 0).toLocaleString()}
@@ -296,6 +297,29 @@ export function AdminDashboard({
                       </div>
                     )}
                   </div>
+                </div>
+
+                <div style={{ background: '#0A0A0A', padding: '1rem', borderRadius: '4px', border: '1px solid #1F1F1F' }}>
+                  <h4 style={cardLabelStyle}>Ordered Items</h4>
+                  {ord.items?.length ? (
+                    <ul style={{ listStyle: 'none', padding: 0, margin: '0.65rem 0 0', display: 'grid', gap: '0.65rem' }}>
+                      {ord.items.map((item, index) => (
+                        <li key={index} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem 1rem', paddingTop: '0.65rem', borderTop: '1px solid #262626', fontSize: '0.82rem' }}>
+                          <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                            <div style={{ fontWeight: 700 }}>{item.name || 'Unnamed product'}</div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.9rem', color: '#AAAAAA', fontSize: '0.75rem' }}>
+                              {item.size && <span>Size: {item.size}</span>}
+                              {item.color && <span>Color: {item.color}</span>}
+                              {item.fabric && <span>Fabric: {item.fabric}</span>}
+                            </div>
+                          </div>
+                          {typeof item.price === 'number' && <span>₱{item.price.toLocaleString()}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p style={{ color: '#AAAAAA', fontSize: '0.82rem', marginTop: '0.65rem' }}>No item details were saved for this order.</p>
+                  )}
                 </div>
 
                 {/* Status Advancement & Accept Action Bar */}
