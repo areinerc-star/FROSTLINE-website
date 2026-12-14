@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { OrderRecord } from './account-modal'
+import { CreditCard, Eye, House, Mail, MailCheck, MailX, Package, Receipt, RotateCw, Search, X } from 'lucide-react'
+import { productImage } from '@/lib/product-image'
 import s from './admin-dashboard.module.css'
 
 type Status = OrderRecord['status']
@@ -35,10 +37,13 @@ export interface UpdateResult {
   order?: AdminOrderRecord
 }
 
+type EmailKind = AdminEmailLog['kind']
+
 interface AdminDashboardProps {
   orders: AdminOrderRecord[]
   error?: string
   onUpdate: (orderId: string, status: Status, opts?: { resend?: boolean }) => Promise<UpdateResult>
+  onPreview: (orderId: string, kind: EmailKind) => Promise<{ subject?: string; html?: string; error?: string }>
 }
 
 type Filter = 'all' | 'awaiting' | 'to-prepare' | 'preparing' | 'delivered'
@@ -47,12 +52,15 @@ const peso = (n: number) => '₱' + n.toLocaleString('en-PH')
 const needsPayment = (o: AdminOrderRecord) => o.total > 0 && o.paymentVerified !== true
 const createdAt = (o: AdminOrderRecord) => o.createdAt ?? (Date.parse(o.date) || 0)
 
-const EMAIL_NAMES: Record<AdminEmailLog['kind'], string> = {
-  received: 'order received',
-  'payment-confirmed': 'payment confirmed',
-  preparing: 'being prepared',
-  delivered: 'delivered',
-}
+const EMAIL_TEMPLATES: { kind: EmailKind; name: string; Icon: typeof Mail }[] = [
+  { kind: 'received', name: 'Order received', Icon: Receipt },
+  { kind: 'payment-confirmed', name: 'Payment confirmed', Icon: CreditCard },
+  { kind: 'preparing', name: 'Being prepared', Icon: Package },
+  { kind: 'delivered', name: 'Delivered', Icon: House },
+]
+const templateOf = (kind: EmailKind) => EMAIL_TEMPLATES.find((t) => t.kind === kind)!
+const shortDate = (at: number) =>
+  new Date(at).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 function filterOf(o: AdminOrderRecord): Exclude<Filter, 'all'> {
   if (needsPayment(o)) return 'awaiting'
@@ -61,12 +69,19 @@ function filterOf(o: AdminOrderRecord): Exclude<Filter, 'all'> {
   return 'to-prepare'
 }
 
-export function AdminDashboard({ orders, error, onUpdate }: AdminDashboardProps) {
+export function AdminDashboard({ orders, error, onUpdate, onPreview }: AdminDashboardProps) {
   const [filter, setFilter] = useState<Filter>('all')
   const [oldestFirst, setOldestFirst] = useState(false)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [toast, setToast] = useState<{ head: string; body: string } | null>(null)
+  const [preview, setPreview] = useState<{ orderId: string; kind: EmailKind; subject?: string; html?: string; error?: string; to?: string } | null>(null)
+
+  const openPreview = async (o: AdminOrderRecord, kind: EmailKind) => {
+    setPreview({ orderId: o.id, kind, to: o.customerEmail })
+    const r = await onPreview(o.id, kind)
+    setPreview((p) => (p && p.orderId === o.id && p.kind === kind ? { ...p, ...r } : p))
+  }
 
   useEffect(() => {
     if (!toast) return
@@ -176,6 +191,7 @@ export function AdminDashboard({ orders, error, onUpdate }: AdminDashboardProps)
           ))}
         </div>
         <div className={s.tools}>
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', zIndex: 1, color: '#9A9A9A', pointerEvents: 'none' }} />
           <input
             className={s.search}
             type="search"
@@ -204,10 +220,47 @@ export function AdminDashboard({ orders, error, onUpdate }: AdminDashboardProps)
               isFirst={o.id === firstOrderId}
               busy={busy === o.id}
               onAct={(status, resend) => act(o, status, resend)}
+              onPreview={(kind) => openPreview(o, kind)}
             />
           ))
         )}
       </div>
+
+      {preview && (
+        <div className={s.modalBack} onClick={(e) => e.target === e.currentTarget && setPreview(null)}>
+          <div className={s.modal} role="dialog" aria-modal="true" aria-label="Email preview">
+            <div className={s.modalHead}>
+              <div>
+                <div className={s.eyebrow}>Order {preview.orderId} · {templateOf(preview.kind).name}</div>
+                <div className={s.modalSubject}>{preview.subject ?? 'Loading…'}</div>
+                <div className={s.subtle}>To {preview.to || 'no email'} · From FROSTLINE PH</div>
+              </div>
+              <button className={s.iconBtn} onClick={() => setPreview(null)} aria-label="Close preview">
+                <X size={20} strokeWidth={1.75} />
+              </button>
+            </div>
+            <div className={s.templateTabs}>
+              {EMAIL_TEMPLATES.map(({ kind, name, Icon }) => (
+                <button
+                  key={kind}
+                  className={`${s.templateTab} ${preview.kind === kind ? s.templateTabOn : ''}`}
+                  onClick={() => {
+                    const o = orders.find((x) => x.id === preview.orderId)
+                    if (o) openPreview(o, kind)
+                  }}
+                >
+                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" /> {name}
+                </button>
+              ))}
+            </div>
+            {preview.error ? (
+              <p className={s.alert}>{preview.error}</p>
+            ) : (
+              <iframe className={s.frame} title="Email preview" sandbox="" srcDoc={preview.html ?? ''} />
+            )}
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className={s.toast} role="status">
@@ -224,11 +277,13 @@ function OrderRow({
   isFirst,
   busy,
   onAct,
+  onPreview,
 }: {
   order: AdminOrderRecord
   isFirst: boolean
   busy: boolean
   onAct: (status: Status, resend?: boolean) => void
+  onPreview: (kind: EmailKind) => void
 }) {
   const unpaid = needsPayment(o)
   const paidStepDone = !unpaid
@@ -277,9 +332,12 @@ function OrderRow({
 
         <ul className={s.items}>
           {o.items?.length ? (
-            o.items.map((it, i) => (
+            o.items.map((it, i) => {
+              const img = productImage(it)
+              return (
               <li key={i} className={s.item}>
-                <span>
+                {img ? <img src={img} alt="" className={s.thumb} loading="lazy" /> : <span className={s.thumb} aria-hidden="true" />}
+                <span className={s.itemName}>
                   {it.name}
                   <span className={s.itemMeta}>
                     {[it.size && ` · ${it.size}`, it.color && ` · ${it.color}`, it.fabric && ` · ${it.fabric}`].filter(Boolean).join('')}
@@ -287,7 +345,8 @@ function OrderRow({
                 </span>
                 <span>{peso(it.price)}</span>
               </li>
-            ))
+              )
+            })
           ) : (
             <li className={s.item}><span className={s.missing}>No item details saved.</span></li>
           )}
@@ -310,16 +369,35 @@ function OrderRow({
           {o.total > 0 &&
             (o.referenceNumber ? <span className={s.ref}>Ref {o.referenceNumber}</span> : <div className={s.missing}>No reference given</div>)}
         </div>
-        <div className={s.emailLine}>
-          <span className={s.label} style={{ margin: 0 }}>Email</span>
-          {!lastEmail ? (
-            <span>none sent yet</span>
-          ) : lastEmail.ok ? (
-            <span>“{EMAIL_NAMES[lastEmail.kind]}” sent {new Date(lastEmail.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</span>
+        <div>
+          <span className={s.label}>Emails to customer</span>
+          {o.emails?.length ? (
+            <ul className={s.emailList}>
+              {o.emails.map((e, i) => {
+                const t = templateOf(e.kind)
+                return (
+                  <li key={i} className={s.emailRow}>
+                    {e.ok ? <MailCheck size={16} strokeWidth={1.75} aria-label="Sent" /> : <MailX size={16} strokeWidth={1.75} aria-label="Not sent" />}
+                    <span className={s.emailWhat}>
+                      <t.Icon size={14} strokeWidth={1.75} aria-hidden="true" /> {t.name}
+                      <span className={s.emailMeta}>
+                        {e.ok ? `sent ${shortDate(e.at)}` : `not sent${e.error?.includes('not set up') ? ' · email not set up' : ''}`}
+                      </span>
+                    </span>
+                    <button className={s.linkBtn} onClick={() => onPreview(e.kind)} title={e.error || `View the “${t.name}” email`}>
+                      <Eye size={15} strokeWidth={1.75} aria-hidden="true" /> View
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
           ) : (
-            <span className={s.emailBad} title={lastEmail.error}>
-              “{EMAIL_NAMES[lastEmail.kind]}” not sent{lastEmail.error?.includes('not set up') ? ' — email not set up' : ''}
-            </span>
+            <div className={s.emailNone}>
+              <Mail size={16} strokeWidth={1.75} aria-hidden="true" /> No email sent yet
+              <button className={s.linkBtn} onClick={() => onPreview('received')}>
+                <Eye size={15} strokeWidth={1.75} aria-hidden="true" /> Preview
+              </button>
+            </div>
           )}
         </div>
         <div className={s.actions}>
@@ -332,7 +410,7 @@ function OrderRow({
           )}
           {o.customerEmail && (
             <button className={s.secondary} disabled={busy} onClick={() => onAct(o.status, true)} title="Send the latest status email again">
-              {lastEmail && !lastEmail.ok ? 'Retry email' : 'Resend email'}
+              <RotateCw size={14} strokeWidth={1.75} aria-hidden="true" /> {lastEmail && !lastEmail.ok ? 'Retry email' : 'Resend email'}
             </button>
           )}
         </div>

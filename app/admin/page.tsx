@@ -58,6 +58,19 @@ export default function AdminPage() {
     }
   }
 
+  const handlePreview = async (orderId: string, kind: string) => {
+    try {
+      const res = await fetch(`/api/admin/email-preview?id=${encodeURIComponent(orderId)}&kind=${encodeURIComponent(kind)}`, {
+        headers: { 'x-admin-password': password },
+        cache: 'no-store',
+      })
+      const data = await res.json()
+      return data.success ? { subject: data.subject, html: data.html } : { error: data.error || 'Could not load the email.' }
+    } catch {
+      return { error: 'Could not reach the server.' }
+    }
+  }
+
   return (
     <div style={{ background: '#000000', minHeight: '100vh', color: '#FFFFFF', padding: 'clamp(1.25rem, 4vw, 3rem)', fontFamily: body }}>
       <div style={{ maxWidth: '1180px', margin: '0 auto' }}>
@@ -116,7 +129,7 @@ export default function AdminPage() {
             </button>
           </form>
         ) : (
-          <AdminDashboard orders={orders} error={error} onUpdate={handleUpdate} />
+          <AdminDashboard orders={orders} error={error} onUpdate={handleUpdate} onPreview={handlePreview} />
         )}
       </div>
     </div>

@@ -99,15 +99,15 @@
 .tabActive { color: var(--ink); border-bottom-color: var(--ink); }
 .count { font-size: 0.8rem; margin-left: 0.35rem; opacity: 0.7; }
 
-.tools { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.tools { display: flex; position: relative; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 .search {
   background: var(--panel);
   border: 1px solid var(--line);
   color: var(--ink);
   font-family: var(--body);
   font-size: 1rem;
-  padding: 0.55rem 0.8rem;
-  width: min(260px, 70vw);
+  padding: 0.55rem 0.8rem 0.55rem 2.3rem;
+  width: min(280px, 70vw);
 }
 .search:focus { outline: none; border-color: var(--ink); }
 .sort {
@@ -310,3 +310,55 @@
   .stepNow .dot, .toast { animation: none; }
   .order, .primary, .dot, .stat { transition: none; }
 }
+
+/* ---------- item thumbnails ---------- */
+.item { align-items: center; }
+.thumb {
+  width: 64px;
+  height: 48px;
+  object-fit: cover;
+  background: #ffffff;
+  flex: none;
+  display: block;
+}
+.itemName { flex: 1; min-width: 0; }
+
+/* ---------- email history ---------- */
+.emailList { list-style: none; padding: 0; margin: 0.2rem 0 0; display: grid; gap: 0.45rem; }
+.emailRow { display: grid; grid-template-columns: 16px 1fr auto; gap: 0.6rem; align-items: center; font-size: 0.98rem; }
+.emailWhat { display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.emailMeta { color: var(--muted); font-size: 0.9rem; margin-left: 0.25rem; }
+.emailNone { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.98rem; flex-wrap: wrap; }
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: none;
+  border: none;
+  color: var(--ink);
+  font-family: var(--head);
+  font-size: 0.82rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+.linkBtn:hover { border-bottom-color: var(--ink); }
+.secondary, .primary { display: inline-flex; align-items: center; gap: 0.45rem; }
+.iconBtn { background: none; border: 1px solid var(--line-strong); color: var(--ink); width: 40px; height: 40px; display: grid; place-items: center; cursor: pointer; flex: none; }
+
+/* ---------- email preview ---------- */
+.modalBack { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.8); display: grid; place-items: center; padding: 1rem; }
+.modal { width: min(760px, 100%); max-height: 92vh; display: grid; grid-template-rows: auto auto 1fr; background: var(--bg); border: 1px solid var(--line-strong); }
+.modalHead { display: flex; justify-content: space-between; gap: 1rem; padding: 1.2rem 1.3rem 0.9rem; border-bottom: 1px solid var(--line); }
+.modalSubject { font-size: 1.25rem; font-weight: bold; margin: 0.3rem 0 0.2rem; }
+.templateTabs { display: flex; gap: 0.4rem; flex-wrap: wrap; padding: 0.8rem 1.3rem; border-bottom: 1px solid var(--line); }
+.templateTab {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  background: none; border: 1px solid var(--line); color: var(--muted);
+  font-family: var(--head); font-size: 0.82rem; letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 0.45rem 0.7rem; cursor: pointer;
+}
+.templateTabOn { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.frame { width: 100%; height: min(70vh, 720px); border: 0; background: #f4f4f4; }

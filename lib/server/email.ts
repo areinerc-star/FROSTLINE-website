@@ -5,7 +5,8 @@
 // Without these, nothing is sent and the order records "email not set up".
 
 import nodemailer from 'nodemailer'
-import { SITE_URL, INSTAGRAM_URL } from '@/lib/site'
+import { SITE_URL } from '@/lib/site'
+import { productEmailImage } from '@/lib/product-image'
 import type { StoredOrder } from './orders'
 
 export type EmailKind = 'received' | 'payment-confirmed' | 'preparing' | 'delivered'
@@ -18,7 +19,7 @@ export interface EmailLogEntry {
   error?: string
 }
 
-const STORE_EMAIL = 'admin.wearfrostline@gmail.com'
+export const STORE_EMAIL = 'admin.wearfrostline@gmail.com'
 const GMAIL_USER = process.env.GMAIL_USER || ''
 const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
 
@@ -40,96 +41,106 @@ const esc = (s: unknown) =>
 const peso = (n: number) => '₱' + n.toLocaleString('en-PH')
 const firstName = (name: string) => (name.trim().split(/\s+/)[0] || 'there')
 
-// Hook line, body copy and closer follow the FROSTLINE voice guide.
-const COPY: Record<EmailKind, { subject: (o: StoredOrder) => string; hook: string; body: (o: StoredOrder) => string }> = {
+// FROSTLINE voice: ALL-CAPS hook, one short sincere paragraph, WEAR YOUR CONFIDENCE.
+// Kept short on purpose: plain subjects, one image per item, no sales lines (fewer spam flags).
+const COPY: Record<EmailKind, { name: string; subject: (o: StoredOrder) => string; hook: string; body: (o: StoredOrder) => string }> = {
   received: {
-    subject: (o) => `Order ${o.id} received — FROSTLINE`,
-    hook: 'YOUR ORDER IS IN.',
+    name: 'Order received',
+    subject: (o) => `Order ${o.id} received`,
+    hook: 'ORDER RECEIVED.',
     body: (o) =>
       o.total === 0
-        ? `Your voucher covers this order in full, so there is nothing to pay. We will email you again when your gear is being prepared.`
-        : `We have your order. Next, we match your ${esc(o.paymentMethod)} payment of ${peso(o.total)}${
-            o.referenceNumber ? ` (reference ${esc(o.referenceNumber)})` : ''
-          } with our account. Once it is confirmed, you will hear from us again.`,
+        ? `We have your order. Your voucher covers it, so you pay nothing. We will email you when we start preparing it.`
+        : `We have your order. We will check your ${esc(o.paymentMethod)} payment of ${peso(o.total)}${
+            o.referenceNumber ? ` (ref ${esc(o.referenceNumber)})` : ''
+          } and email you once it clears.`,
   },
   'payment-confirmed': {
-    subject: (o) => `Payment confirmed for order ${o.id} — FROSTLINE`,
+    name: 'Payment confirmed',
+    subject: (o) => `Payment confirmed for order ${o.id}`,
     hook: 'PAYMENT CONFIRMED.',
-    body: (o) => `We received your ${esc(o.paymentMethod)} payment of ${peso(o.total)}. Your order is now in line to be prepared.`,
+    body: (o) => `We matched your ${esc(o.paymentMethod)} payment of ${peso(o.total)}. Your order moves to preparation next.`,
   },
   preparing: {
-    subject: (o) => `Order ${o.id} is being prepared — FROSTLINE`,
-    hook: 'YOUR GEAR IS BEING PREPARED.',
-    body: () => `Every piece is checked before it leaves us. We will email you once it has shipped and arrived.`,
+    name: 'Being prepared',
+    subject: (o) => `Order ${o.id} is being prepared`,
+    hook: 'NOW PREPARING.',
+    body: () => `We are checking and packing your gear. You will hear from us when it arrives.`,
   },
   delivered: {
-    subject: (o) => `Order ${o.id} has been delivered — FROSTLINE`,
-    hook: 'IT HAS ARRIVED.',
-    body: () => `Your order is marked as delivered. Now the work is yours. Show up, trust the process, and keep going.`,
+    name: 'Delivered',
+    subject: (o) => `Order ${o.id} delivered`,
+    hook: 'DELIVERED.',
+    body: () => `Your order has arrived. Show up, trust the process, keep going.`,
   },
 }
 
-function renderEmail(kind: EmailKind, o: StoredOrder): string {
+export const EMAIL_TEMPLATES = (Object.keys(COPY) as EmailKind[]).map((kind) => ({ kind, name: COPY[kind].name }))
+
+export function emailSubject(kind: EmailKind, o: StoredOrder): string {
+  return COPY[kind].subject(o)
+}
+
+export function renderEmail(kind: EmailKind, o: StoredOrder): string {
   const c = COPY[kind]
-  const headline = "font-family:'Antonio','Anton','Arial Narrow',Arial,sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;"
+  const head = "font-family:'Antonio','Anton','Arial Narrow',Arial,sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;"
   const serif = "font-family:'Times New Roman',Times,serif;"
   const rows = o.items
     .map((it) => {
-      const details = [it.size && `Size ${esc(it.size)}`, it.color && esc(it.color), it.fabric && esc(it.fabric)].filter(Boolean).join(' · ')
+      const img = productEmailImage(it)
+      const details = [it.size, it.color, it.fabric].filter(Boolean).map(esc).join(' · ')
       return `<tr>
-        <td style="padding:12px 0;border-bottom:1px solid #DDDDDD;${serif}font-size:16px;color:#000000;">${esc(it.name)}${
-          details ? `<br><span style="font-size:13px;color:#555555;">${details}</span>` : ''
+        <td width="72" style="padding:10px 12px 10px 0;border-bottom:1px solid #E5E5E5;">${
+          img ? `<img src="${SITE_URL}${img}" width="64" height="48" alt="" style="display:block;width:64px;height:48px;border:0;">` : ''
         }</td>
-        <td align="right" style="padding:12px 0;border-bottom:1px solid #DDDDDD;${serif}font-size:16px;color:#000000;white-space:nowrap;">${peso(it.price)}</td>
+        <td style="padding:10px 0;border-bottom:1px solid #E5E5E5;${serif}font-size:15px;color:#000;">${esc(it.name)}${
+          details ? `<br><span style="font-size:13px;color:#666;">${details}</span>` : ''
+        }</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #E5E5E5;${serif}font-size:15px;color:#000;white-space:nowrap;">${peso(it.price)}</td>
       </tr>`
     })
     .join('')
-  const line = (label: string, value: string, strong = false) =>
-    `<tr><td style="padding:4px 0;${serif}font-size:15px;color:#555555;">${label}</td><td align="right" style="padding:4px 0;${serif}font-size:${
-      strong ? 18 : 15
-    }px;color:#000000;${strong ? 'font-weight:bold;' : ''}">${value}</td></tr>`
+  const sum = (label: string, value: string, strong = false) =>
+    `<tr><td style="padding:3px 0;${serif}font-size:14px;color:#666;">${label}</td><td align="right" style="padding:3px 0;${serif}font-size:${strong ? 17 : 14}px;color:#000;${strong ? 'font-weight:bold;' : ''}">${value}</td></tr>`
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(c.subject(o))}</title></head>
-<body style="margin:0;padding:0;background:#F2F2F2;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#F2F2F2;padding:32px 12px;"><tr><td align="center">
-<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#FFFFFF;">
-  <tr><td style="background:#000000;padding:28px 32px;" align="center">
-    <img src="${SITE_URL}/FROSTLINEwhiteLOGOonly.png" alt="FROSTLINE" height="48" style="display:block;height:48px;width:auto;border:0;">
+<body style="margin:0;padding:0;background:#F4F4F4;">
+<div style="display:none;max-height:0;overflow:hidden;">${esc(c.body(o).replace(/<[^>]+>/g, ''))}</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#F4F4F4;padding:24px 12px;"><tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#FFFFFF;">
+  <tr><td style="background:#000;padding:18px 28px;">
+    <img src="${SITE_URL}/FROSTLINEwhiteLOGOonly.png" alt="FROSTLINE" height="32" style="display:block;height:32px;width:auto;border:0;">
   </td></tr>
-  <tr><td style="padding:36px 32px 8px;">
-    <p style="margin:0 0 6px;${headline}font-size:12px;color:#777777;letter-spacing:0.2em;">Order ${esc(o.id)} · ${esc(o.date)}</p>
-    <h1 style="margin:0;${headline}font-size:34px;line-height:1.1;color:#000000;">${c.hook}</h1>
-    <p style="margin:18px 0 0;${serif}font-size:17px;line-height:1.6;color:#111111;">${esc(firstName(o.customerName))},</p>
-    <p style="margin:8px 0 0;${serif}font-size:17px;line-height:1.6;color:#111111;">${c.body(o)}</p>
+  <tr><td style="padding:28px 28px 4px;">
+    <table cellpadding="0" cellspacing="0"><tr>
+      <td style="padding-right:14px;vertical-align:middle;"><img src="${SITE_URL}/email/icons/${kind}.png" width="36" height="36" alt="" style="display:block;border:0;"></td>
+      <td style="vertical-align:middle;"><div style="${head}font-size:12px;color:#777;letter-spacing:0.18em;">Order ${esc(o.id)}</div>
+        <div style="${head}font-size:28px;line-height:1.1;color:#000;">${c.hook}</div></td>
+    </tr></table>
+    <p style="margin:16px 0 0;${serif}font-size:16px;line-height:1.55;color:#111;">Hi ${esc(firstName(o.customerName))},</p>
+    <p style="margin:6px 0 0;${serif}font-size:16px;line-height:1.55;color:#111;">${c.body(o)}</p>
   </td></tr>
-  <tr><td style="padding:24px 32px 0;">
+  <tr><td style="padding:18px 28px 0;">
     <table width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-    <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;">
-      ${line('Subtotal', peso(o.subtotal))}
-      ${line('Shipping', peso(o.shipping))}
-      ${o.discount ? line(`Voucher ${esc(o.voucherCode || '')}`, '−' + peso(o.discount)) : ''}
-      ${line('Total', peso(o.total), true)}
-      ${line('Payment', esc(o.paymentMethod))}
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;">
+      ${o.discount ? sum(`Voucher ${esc(o.voucherCode || '')}`, '−' + peso(o.discount)) : ''}
+      ${sum('Shipping', peso(o.shipping))}
+      ${sum('Total', peso(o.total), true)}
     </table>
   </td></tr>
-  <tr><td style="padding:24px 32px 0;${serif}font-size:15px;line-height:1.6;color:#555555;">
-    Shipping to: ${esc([o.address, o.city, o.postalCode].filter(Boolean).join(', '))}
-  </td></tr>
-  <tr><td style="padding:32px 32px 36px;">
-    <p style="margin:0;${headline}font-size:22px;color:#000000;">WEAR YOUR CONFIDENCE.</p>
-    <p style="margin:14px 0 0;${serif}font-size:14px;line-height:1.6;color:#777777;">
-      Questions? Reply to this email or write to <a href="mailto:${STORE_EMAIL}" style="color:#000000;">${STORE_EMAIL}</a>.
-      <br><a href="${SITE_URL}" style="color:#000000;">wearfrostline.vercel.app</a> · <a href="${INSTAGRAM_URL}" style="color:#000000;">Instagram</a>
-    </p>
+  <tr><td style="padding:22px 28px 26px;">
+    <div style="${head}font-size:18px;color:#000;">WEAR YOUR CONFIDENCE.</div>
+    <p style="margin:10px 0 0;${serif}font-size:13px;line-height:1.5;color:#888;">Questions? Reply to this email. Shipping to ${esc([o.address, o.city].filter(Boolean).join(', '))}.</p>
   </td></tr>
 </table>
+<p style="${serif}font-size:12px;color:#999;margin:14px 0 0;">FROSTLINE PH · <a href="${SITE_URL}" style="color:#999;">wearfrostline.vercel.app</a></p>
 </td></tr></table></body></html>`
 }
 
 function renderText(kind: EmailKind, o: StoredOrder): string {
   const c = COPY[kind]
   const items = o.items.map((it) => `- ${it.name}: ${peso(it.price)}`).join('\n')
-  return `${c.hook}\n\n${firstName(o.customerName)},\n${c.body(o).replace(/<[^>]+>/g, '')}\n\nOrder ${o.id}\n${items}\nTotal: ${peso(o.total)} (${o.paymentMethod})\n\nWEAR YOUR CONFIDENCE.\n${STORE_EMAIL}`
+  return `${c.hook}\n\nHi ${firstName(o.customerName)},\n${c.body(o)}\n\nOrder ${o.id}\n${items}\nTotal: ${peso(o.total)}\n\nWEAR YOUR CONFIDENCE.\nReply to this email with any questions.`
 }
 
 /** Sends one order email to the customer. Never throws: the result is logged on the order. */
@@ -142,7 +153,7 @@ export async function sendOrderEmail(kind: EmailKind, order: StoredOrder): Promi
       from: `FROSTLINE PH <${GMAIL_USER}>`,
       replyTo: STORE_EMAIL,
       to: order.customerEmail,
-      subject: COPY[kind].subject(order),
+      subject: emailSubject(kind, order),
       html: renderEmail(kind, order),
       text: renderText(kind, order),
     })
