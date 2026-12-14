@@ -314,10 +314,11 @@
 /* ---------- item thumbnails ---------- */
 .item { align-items: center; }
 .thumb {
-  width: 64px;
-  height: 48px;
+  width: 54px;
+  height: 72px;
   object-fit: cover;
-  background: #ffffff;
+  object-position: center 20%;
+  background: #161616;
   flex: none;
   display: block;
 }

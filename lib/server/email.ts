@@ -90,8 +90,8 @@ export function renderEmail(kind: EmailKind, o: StoredOrder): string {
       const img = productEmailImage(it)
       const details = [it.size, it.color, it.fabric].filter(Boolean).map(esc).join(' · ')
       return `<tr>
-        <td width="72" style="padding:10px 12px 10px 0;border-bottom:1px solid #E5E5E5;">${
-          img ? `<img src="${SITE_URL}${img}" width="64" height="48" alt="" style="display:block;width:64px;height:48px;border:0;">` : ''
+        <td width="72" style="padding:10px 12px 10px 0;vertical-align:top;border-bottom:1px solid #E5E5E5;">${
+          img ? `<img src="${SITE_URL}${img}" width="60" height="80" alt="" style="display:block;width:60px;height:80px;border:0;">` : ''
         }</td>
         <td style="padding:10px 0;border-bottom:1px solid #E5E5E5;${serif}font-size:15px;color:#000;">${esc(it.name)}${
           details ? `<br><span style="font-size:13px;color:#666;">${details}</span>` : ''

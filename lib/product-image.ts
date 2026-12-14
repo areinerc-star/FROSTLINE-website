@@ -1,4 +1,4 @@
-// Picture for an ordered item: the product's hero illustration in the ordered colour.
+// Picture for an ordered item: the real product photo (first model photo) in the ordered colour.
 // Works for new orders (have a sku) and older ones (name only, e.g. "PR PROJECT Cycling Short (M, Black)").
 
 import { FROSTLINE_PRODUCTS, TEST_PRODUCTS, type CatalogProduct } from './catalog'
@@ -24,7 +24,7 @@ function pickPath(p: CatalogProduct, color?: string, name?: string): string {
   const key =
     (color && keys.find((k) => k.toLowerCase() === color.toLowerCase())) ||
     (name && keys.find((k) => new RegExp(`\\b${k}\\b`, 'i').test(name)))
-  return (key && variants[key]?.heroImg) || Object.values(variants)[0]?.heroImg || p.flatImg
+  return (key && variants[key]?.modelPhotos?.[0]) || p.lifestyleImg || Object.values(variants)[0]?.modelPhotos?.[0] || p.flatImg
 }
 
 /** WebP path for the site / dashboard, or null when the product is unknown. */
