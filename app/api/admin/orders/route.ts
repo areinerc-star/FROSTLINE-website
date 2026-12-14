@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { kvConfigured } from '@/lib/server/kv'
-import { getOrder, isAdmin, listOrders, saveOrder, type OrderStatus } from '@/lib/server/orders'
+import { deleteOrder, getOrder, isAdmin, listOrders, saveOrder, type OrderStatus } from '@/lib/server/orders'
 import { consumeVoucher, findVoucher } from '@/lib/server/vouchers'
 import { sendOrderEmail, type EmailKind } from '@/lib/server/email'
 
@@ -76,6 +76,23 @@ export async function PATCH(req: Request) {
   } catch (error) {
     console.error('Admin order update error:', error)
     return NextResponse.json({ success: false, error: 'Could not update the order.' }, { status: 500 })
+  }
+}
+
+// DELETE { id } → removes the order permanently. /admin asks for confirmation first.
+export async function DELETE(req: Request) {
+  const denied = guard(req)
+  if (denied) return denied
+  try {
+    const { id } = await req.json()
+    if (typeof id !== 'string' || !/^FRL-\d{6}$/.test(id)) {
+      return NextResponse.json({ success: false, error: 'Unknown order.' }, { status: 400 })
+    }
+    if (!(await deleteOrder(id))) return NextResponse.json({ success: false, error: 'Order not found.' }, { status: 404 })
+    return NextResponse.json({ success: true, id })
+  } catch (error) {
+    console.error('Admin order delete error:', error)
+    return NextResponse.json({ success: false, error: 'Could not delete the order.' }, { status: 500 })
   }
 }
 

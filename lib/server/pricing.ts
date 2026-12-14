@@ -2,8 +2,7 @@
 
 import { findCatalogProduct, TEST_PRODUCTS } from '@/lib/catalog'
 import { findVoucher, hasUsesLeft, isExpired, type Voucher } from './vouchers'
-
-export const SHIPPING_FEE = 150
+import { isZone, shippingFee, type ShippingZone } from '@/lib/shipping'
 
 export interface QuoteLine {
   sku: string
@@ -18,6 +17,9 @@ export interface Quote {
   lines: QuoteLine[]
   subtotal: number
   shipping: number
+  /** true while the delivery area is unknown, so shipping is not in the total yet */
+  shippingPending: boolean
+  zone: ShippingZone | null
   discount: number
   total: number
   voucher: Voucher | null
@@ -27,7 +29,7 @@ export type QuoteResult = { ok: true; quote: Quote } | { ok: false; status: numb
 
 const str = (v: unknown, max = 60) => (typeof v === 'string' ? v.slice(0, max) : undefined)
 
-export async function buildQuote(rawItems: unknown, rawCode?: unknown): Promise<QuoteResult> {
+export async function buildQuote(rawItems: unknown, rawCode?: unknown, rawZone?: unknown): Promise<QuoteResult> {
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) {
     return { ok: false, status: 400, error: 'Your cart is empty.' }
   }
@@ -49,7 +51,10 @@ export async function buildQuote(rawItems: unknown, rawCode?: unknown): Promise<
   const subtotal = lines.reduce((sum, l) => sum + l.price, 0)
   // Same rule as before (no shipping on a ₱0 cart); test-only carts also ship free.
   const testOnly = lines.every((l) => TEST_PRODUCTS.some((t) => t.sku === l.sku))
-  const shipping = subtotal > 0 && !testOnly ? SHIPPING_FEE : 0
+  const zone = isZone(rawZone) ? rawZone : null
+  const fee = subtotal > 0 && !testOnly ? shippingFee(lines, zone) : 0
+  const shippingPending = fee === null
+  const shipping = fee ?? 0
 
   let voucher: Voucher | null = null
   let discount = 0
@@ -66,5 +71,5 @@ export async function buildQuote(rawItems: unknown, rawCode?: unknown): Promise<
   }
 
   const total = Math.max(0, subtotal + shipping - discount)
-  return { ok: true, quote: { lines, subtotal, shipping, discount, total, voucher } }
+  return { ok: true, quote: { lines, subtotal, shipping, shippingPending, zone, discount, total, voucher } }
 }

@@ -1,12 +1,14 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ZONES, zoneFromPostalCode, zoneLabel, type ShippingZone } from '@/lib/shipping'
 import { Product, formatPrice, formatPicks } from '@/lib/products'
 import { UserProfile, OrderRecord } from './account-modal'
 
 interface Quote {
   subtotal: number
   shipping: number
+  shippingPending?: boolean
   discount: number
   total: number
   voucherCode: string | null
@@ -41,6 +43,10 @@ export function CheckoutModal({
     postalCode: '',
     referenceNumber: '',
   })
+  const [zone, setZone] = useState<ShippingZone | ''>('')
+  // Keeps an applied voucher when the delivery area changes the quote
+  const appliedCodeRef = useRef<string | null>(null)
+  const [zoneTouched, setZoneTouched] = useState(false)
   const [orderId, setOrderId] = useState<string>('')
   const [emailSent, setEmailSent] = useState(false)
 
@@ -55,7 +61,7 @@ export function CheckoutModal({
   const cartItems = cart.map((c) => ({ sku: c.sku, size: c.size, color: c.color, fabric: c.fabric }))
   const cartKey = JSON.stringify(cartItems)
 
-  // Fresh server total (no voucher) whenever checkout opens or the cart changes
+  // Fresh server total whenever checkout opens, the cart changes or the delivery area changes
   useEffect(() => {
     if (!isOpen || cart.length === 0) return
     let cancelled = false
@@ -64,18 +70,30 @@ export function CheckoutModal({
     fetch('/api/voucher', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: cartItems }),
+      body: JSON.stringify({ items: cartItems, zone: zone || undefined, code: appliedCodeRef.current || undefined }),
     })
       .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && data.success) setQuote(data)
+      .then(async (data) => {
+        if (cancelled) return
+        if (data.success) return setQuote(data)
+        if (appliedCodeRef.current) {
+          // The voucher no longer applies: show why and quote without it.
+          appliedCodeRef.current = null
+          setVoucherError(data.error || 'That voucher code no longer applies.')
+          const retry = await fetch('/api/voucher', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: cartItems, zone: zone || undefined }),
+          }).then((r) => r.json())
+          if (!cancelled && retry.success) setQuote(retry)
+        }
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, cartKey])
+  }, [isOpen, cartKey, zone])
 
   const handleApplyVoucher = async () => {
     const code = voucherInput.trim()
@@ -89,7 +107,7 @@ export function CheckoutModal({
       const res = await fetch('/api/voucher', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: cartItems, code }),
+        body: JSON.stringify({ items: cartItems, code, zone: zone || undefined }),
       })
       const data = await res.json()
       if (data.success && data.voucherCode) {
@@ -127,10 +145,12 @@ export function CheckoutModal({
   if (!isOpen) return null
 
   const subtotal = quote?.subtotal ?? cart.reduce((sum, p) => sum + p.price, 0)
-  const shipping = quote?.shipping ?? (subtotal > 0 ? 150 : 0)
+  const shippingPending = !quote || quote.shippingPending === true
+  const shipping = quote?.shipping ?? 0
   const discount = quote?.discount ?? 0
   const total = quote?.total ?? Math.max(0, subtotal + shipping - discount)
   const appliedCode = quote?.voucherCode ?? null
+  if (quote) appliedCodeRef.current = appliedCode
 
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -149,6 +169,7 @@ export function CheckoutModal({
           items: cartItems,
           voucherCode: appliedCode,
           paymentMethod,
+          zone,
           fullName: formData.fullName,
           email: formData.email,
           address: formData.address,
@@ -467,6 +488,10 @@ export function CheckoutModal({
                   </div>
                 ))}
               </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', borderTop: '1px solid var(--hairline)', marginTop: '0.75rem', paddingTop: '0.75rem' }}>
+                <span>Shipping · J&amp;T Express{zone ? ` · ${zoneLabel(zone)}` : ''}</span>
+                <span>{!zone ? 'Choose delivery area' : shippingPending ? '…' : shipping === 0 ? 'Free' : formatPrice(shipping)}</span>
+              </div>
               {/* Voucher code (checked on the server) */}
               <div style={{ borderTop: '1px solid var(--hairline)', marginTop: '0.75rem', paddingTop: '0.75rem' }}>
                 {appliedCode ? (
@@ -594,15 +619,41 @@ export function CheckoutModal({
                   type="text"
                   name="postalCode"
                   placeholder="Postal Code"
+                  inputMode="numeric"
                   value={formData.postalCode}
-                  onChange={handleChange}
+                  onChange={(e) => {
+                    handleChange(e)
+                    // Pre-select the delivery area from the postal code until the customer picks one.
+                    const guess = zoneFromPostalCode(e.target.value)
+                    if (guess && !zoneTouched) setZone(guess)
+                  }}
                   style={inputStyle}
                 />
+                <label style={{ gridColumn: 'span 2', display: 'grid', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--muted)' }}>
+                  Delivery area (sets your J&amp;T shipping fee)
+                  <select
+                    required
+                    name="zone"
+                    value={zone}
+                    onChange={(e) => {
+                      setZone(e.target.value as ShippingZone)
+                      setZoneTouched(true)
+                    }}
+                    style={{ ...inputStyle, appearance: 'auto' }}
+                  >
+                    <option value="" disabled>Choose where we ship to</option>
+                    {ZONES.map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {z.label} — {z.hint}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
             </div>
 
             {/* Payment Method Selection — not needed when a voucher covers the whole order */}
-            {total === 0 ? (
+            {total === 0 && !shippingPending ? (
               <p style={{ fontSize: '0.85rem', margin: 0, padding: '1rem', border: '1px solid var(--hairline)' }}>
                 Your voucher covers this order in full. No payment is needed.
               </p>
@@ -854,7 +905,7 @@ export function CheckoutModal({
                 marginTop: '0.5rem',
               }}
             >
-              {total > 0 ? `Place order — ${formatPrice(total)}` : 'Place order — no payment due'}
+              {!zone ? 'Choose delivery area' : total > 0 ? `Place order — ${formatPrice(total)}` : 'Place order — no payment due'}
             </button>
           </form>
         )}

@@ -63,6 +63,12 @@ function memory(cmd: KvArg[]): unknown {
       const z = (mem.get(key) as Map<string, number>) ?? new Map<string, number>()
       return [...z.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m).slice(Number(rest[0]), Number(rest[1]) + 1)
     }
+    case 'DEL':
+      return [key, ...rest].filter((k) => mem.delete(k)).length
+    case 'ZREM': {
+      const z = mem.get(key) as Map<string, number> | undefined
+      return rest.filter((m) => z?.delete(m)).length
+    }
     case 'MGET':
       return [key, ...rest].map((k) => (mem.get(k) as string | undefined) ?? null)
     default:

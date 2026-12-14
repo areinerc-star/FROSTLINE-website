@@ -16,6 +16,7 @@ export interface StoredOrder {
   address: string
   city: string
   postalCode: string
+  shippingZone?: string // J&T delivery area used for the shipping fee
   paymentMethod: string
   referenceNumber?: string
   items: QuoteLine[]
@@ -54,6 +55,13 @@ export async function listOrders(limit = 200): Promise<StoredOrder[]> {
   if (!ids || ids.length === 0) return []
   const rows = await kv<(string | null)[]>(['MGET', ...ids.map((id) => `order:${id}`)])
   return rows.filter(Boolean).map((r) => JSON.parse(r as string) as StoredOrder)
+}
+
+/** Removes an order for good (used to clear test orders from /admin). */
+export async function deleteOrder(id: string): Promise<boolean> {
+  const removed = await kv<number>(['DEL', `order:${id}`, `order:${id}:lock`])
+  await kv(['ZREM', ORDER_INDEX, id])
+  return Number(removed) > 0
 }
 
 // /admin sends the password in the x-admin-password header; it is checked against ADMIN_PASSWORD.

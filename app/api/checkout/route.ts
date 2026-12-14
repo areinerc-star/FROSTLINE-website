@@ -27,9 +27,12 @@ export async function POST(req: Request) {
     }
 
     // Prices, shipping and the voucher discount are all worked out here, never trusted from the browser.
-    const result = await buildQuote(items, code)
+    const result = await buildQuote(items, code, body.zone)
     if (!result.ok) return NextResponse.json({ success: false, error: result.error }, { status: result.status })
     const quote = result.quote
+    if (quote.shippingPending) {
+      return NextResponse.json({ success: false, error: 'Please choose your delivery area so we can add the J&T shipping fee.' }, { status: 400 })
+    }
 
     // A paid order needs the GCash / bank reference so the payment can be matched in /admin.
     const referenceNumber = field(body.referenceNumber, 40)
@@ -71,6 +74,7 @@ export async function POST(req: Request) {
       address: field(body.address, 300),
       city: field(body.city),
       postalCode: field(body.postalCode, 20),
+      shippingZone: quote.zone ?? undefined,
       // A fully discounted order is not paid by GCash or bank, so it is not labelled as one.
       paymentMethod: quote.total === 0 ? 'Voucher (no payment due)' : PAYMENT_LABELS[paymentMethod],
       referenceNumber: quote.total > 0 ? referenceNumber : undefined,

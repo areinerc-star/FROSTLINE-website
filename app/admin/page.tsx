@@ -58,6 +58,22 @@ export default function AdminPage() {
     }
   }
 
+  const handleDelete = async (orderId: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/admin/orders', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'x-admin-password': password },
+        body: JSON.stringify({ id: orderId }),
+      })
+      const data = await res.json()
+      if (!data.success) return { ok: false, error: data.error || 'Could not delete the order.' }
+      setOrders((prev) => prev.filter((o) => o.id !== orderId))
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'Could not reach the server.' }
+    }
+  }
+
   const handlePreview = async (orderId: string, kind: string) => {
     try {
       const res = await fetch(`/api/admin/email-preview?id=${encodeURIComponent(orderId)}&kind=${encodeURIComponent(kind)}`, {
@@ -129,7 +145,7 @@ export default function AdminPage() {
             </button>
           </form>
         ) : (
-          <AdminDashboard orders={orders} error={error} onUpdate={handleUpdate} onPreview={handlePreview} />
+          <AdminDashboard orders={orders} error={error} onUpdate={handleUpdate} onPreview={handlePreview} onDelete={handleDelete} />
         )}
       </div>
     </div>

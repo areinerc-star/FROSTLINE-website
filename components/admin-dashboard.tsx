@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { OrderRecord } from './account-modal'
-import { CreditCard, Eye, House, Mail, MailCheck, MailX, Package, Receipt, RotateCw, Search, X } from 'lucide-react'
+import { CreditCard, Eye, House, Mail, MailCheck, MailX, Package, Receipt, RotateCw, Search, Trash2, Truck, X } from 'lucide-react'
+import { zoneLabel } from '@/lib/shipping'
 import { productImage } from '@/lib/product-image'
 import s from './admin-dashboard.module.css'
 
@@ -23,6 +24,8 @@ export interface AdminOrderRecord extends OrderRecord {
   address: string
   city: string
   postalCode?: string
+  shippingZone?: string
+  shipping?: number
   createdAt?: number
   referenceNumber?: string
   voucherCode?: string
@@ -44,6 +47,7 @@ interface AdminDashboardProps {
   error?: string
   onUpdate: (orderId: string, status: Status, opts?: { resend?: boolean }) => Promise<UpdateResult>
   onPreview: (orderId: string, kind: EmailKind) => Promise<{ subject?: string; html?: string; error?: string }>
+  onDelete: (orderId: string) => Promise<{ ok: boolean; error?: string }>
 }
 
 type Filter = 'all' | 'awaiting' | 'to-prepare' | 'preparing' | 'delivered'
@@ -69,7 +73,7 @@ function filterOf(o: AdminOrderRecord): Exclude<Filter, 'all'> {
   return 'to-prepare'
 }
 
-export function AdminDashboard({ orders, error, onUpdate, onPreview }: AdminDashboardProps) {
+export function AdminDashboard({ orders, error, onUpdate, onPreview, onDelete }: AdminDashboardProps) {
   const [filter, setFilter] = useState<Filter>('all')
   const [oldestFirst, setOldestFirst] = useState(false)
   const [query, setQuery] = useState('')
@@ -221,6 +225,12 @@ export function AdminDashboard({ orders, error, onUpdate, onPreview }: AdminDash
               busy={busy === o.id}
               onAct={(status, resend) => act(o, status, resend)}
               onPreview={(kind) => openPreview(o, kind)}
+              onDelete={async () => {
+                setBusy(o.id)
+                const r = await onDelete(o.id)
+                setBusy(null)
+                setToast(r.ok ? { head: 'Deleted', body: `Order ${o.id} was removed.` } : { head: 'Not deleted', body: r.error || 'Try again.' })
+              }}
             />
           ))
         )}
@@ -278,13 +288,16 @@ function OrderRow({
   busy,
   onAct,
   onPreview,
+  onDelete,
 }: {
   order: AdminOrderRecord
   isFirst: boolean
   busy: boolean
   onAct: (status: Status, resend?: boolean) => void
   onPreview: (kind: EmailKind) => void
+  onDelete: () => void
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const unpaid = needsPayment(o)
   const paidStepDone = !unpaid
   const steps = [
@@ -329,6 +342,12 @@ function OrderRow({
         <div className={s.name}>{o.customerName || 'No name given'}</div>
         <div className={s.subtle}>{o.customerEmail || 'No email given'}</div>
         <div className={s.subtle}>{[o.address, o.city, o.postalCode].filter(Boolean).join(', ')}</div>
+        {o.shippingZone && (
+          <div className={s.zoneLine}>
+            <Truck size={15} strokeWidth={1.75} aria-hidden="true" /> J&amp;T · {zoneLabel(o.shippingZone)}
+            {typeof o.shipping === 'number' && <span className={s.emailMeta}>{peso(o.shipping)}</span>}
+          </div>
+        )}
 
         <ul className={s.items}>
           {o.items?.length ? (
@@ -414,6 +433,21 @@ function OrderRow({
             </button>
           )}
         </div>
+        <div className={s.deleteRow}>
+          {confirmDelete ? (
+            <>
+              <span>Delete order #{o.id} for good? This can&apos;t be undone.</span>
+              <button className={s.dangerBtn} disabled={busy} onClick={onDelete}>
+                <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" /> Yes, delete
+              </button>
+              <button className={s.linkBtn} onClick={() => setConfirmDelete(false)}>Cancel</button>
+            </>
+          ) : (
+            <button className={s.linkBtn} onClick={() => setConfirmDelete(true)}>
+              <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" /> Delete order
+            </button>
+          )}
+</div>
       </div>
     </article>
   )

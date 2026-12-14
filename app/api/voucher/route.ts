@@ -12,14 +12,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Vouchers are not available right now.' }, { status: 503 })
     }
 
-    const result = await buildQuote(body.items, code)
+    const result = await buildQuote(body.items, code, body.zone)
     if (!result.ok) return NextResponse.json({ success: false, error: result.error }, { status: result.status })
 
-    const { subtotal, shipping, discount, total, voucher } = result.quote
+    const { subtotal, shipping, shippingPending, discount, total, voucher } = result.quote
     return NextResponse.json({
       success: true,
       subtotal,
       shipping,
+      shippingPending,
       discount,
       total,
       voucherCode: voucher?.code ?? null,
