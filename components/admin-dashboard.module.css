@@ -321,7 +321,8 @@
   flex: none;
   display: block;
 }
-.itemName { flex: 1; min-width: 0; }
+.itemName { flex: 1; min-width: 0; font-weight: bold; }
+.itemName .itemMeta { font-weight: normal; }
 
 /* ---------- email history ---------- */
 .emailList { list-style: none; padding: 0; margin: 0.2rem 0 0; display: grid; gap: 0.45rem; }
