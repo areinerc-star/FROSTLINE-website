@@ -33,7 +33,6 @@ export function CheckoutModal({
 }: CheckoutModalProps) {
   const [step, setStep] = useState<'checkout' | 'processing' | 'success'>('checkout')
   const [paymentMethod, setPaymentMethod] = useState<'bank' | 'gcash'>('gcash')
-  const [receiptName, setReceiptName] = useState<string>('')
   const [formData, setFormData] = useState({
     fullName: '',
     email: '',
@@ -43,6 +42,7 @@ export function CheckoutModal({
     referenceNumber: '',
   })
   const [orderId, setOrderId] = useState<string>('')
+  const [emailSent, setEmailSent] = useState(false)
 
   // Voucher + server-calculated totals (the server is the source of truth for prices and discounts)
   const [voucherInput, setVoucherInput] = useState('')
@@ -137,12 +137,6 @@ export function CheckoutModal({
     setFormData({ ...formData, [e.target.name]: e.target.value })
   }
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setReceiptName(e.target.files[0].name)
-    }
-  }
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmitError('')
@@ -178,7 +172,7 @@ export function CheckoutModal({
           date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           items: cart.map((c) => ({ name: formatPicks(c) ? `${c.name} (${formatPicks(c)})` : c.name, price: c.price })),
           total: data.total,
-          paymentMethod: paymentMethod === 'bank' ? 'Bank Transfer' : 'GCash',
+          paymentMethod: data.total === 0 ? 'Voucher (no payment due)' : paymentMethod === 'bank' ? 'Bank Transfer' : 'GCash',
           status: 'Processing',
         })
       }
@@ -188,6 +182,7 @@ export function CheckoutModal({
         return
       }
       setOrderId(data.orderId)
+      setEmailSent(Boolean(data.emailSent))
       setPaidTotal(data.total)
       setStep('success')
     } catch {
@@ -198,7 +193,6 @@ export function CheckoutModal({
 
   const handleFinish = () => {
     setStep('checkout')
-    setReceiptName('')
     setQuote(null)
     setPaidTotal(null)
     setVoucherInput('')
@@ -316,7 +310,12 @@ export function CheckoutModal({
               Order Reference: <strong style={{ color: 'var(--ink)' }}>#{orderId}</strong>
             </p>
             <p style={{ marginTop: '1rem', fontSize: '0.85rem', lineHeight: '1.6', maxWidth: '420px', marginInline: 'auto' }}>
-              We have sent a confirmation email to <strong>{formData.email || 'your email'}</strong>. Your gear will be prepared and shipped within 2-3 business days.
+              {emailSent
+                ? <>A confirmation has been sent to <strong>{formData.email}</strong>. </>
+                : <>Keep your order reference. </>}
+              {(paidTotal ?? total) > 0
+                ? 'We will check your payment against our account and email you once it is confirmed. Your gear ships 2–3 business days after that.'
+                : 'Your voucher covers this order in full. Your gear ships within 2–3 business days.'}
             </p>
 
             <div
@@ -329,17 +328,12 @@ export function CheckoutModal({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>
-                <span>Paid via {paymentMethod === 'bank' ? 'Bank Transfer' : 'GCash'}</span>
+                <span>{(paidTotal ?? total) > 0 ? `Payment: ${paymentMethod === 'bank' ? 'Bank Transfer' : 'GCash'} — awaiting confirmation` : 'Covered by voucher'}</span>
                 <span>{formatPrice(paidTotal ?? total)}</span>
               </div>
               {formData.referenceNumber && (
                 <div style={{ fontSize: '0.78rem', color: 'var(--ink)', fontWeight: 600, marginBottom: '0.3rem' }}>
                   Payment Ref No: <span style={{ fontFamily: 'monospace' }}>{formData.referenceNumber}</span>
-                </div>
-              )}
-              {receiptName && (
-                <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginBottom: '0.3rem' }}>
-                  Attached Receipt: {receiptName}
                 </div>
               )}
               <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
@@ -607,7 +601,12 @@ export function CheckoutModal({
               </div>
             </div>
 
-            {/* Payment Method Selection */}
+            {/* Payment Method Selection — not needed when a voucher covers the whole order */}
+            {total === 0 ? (
+              <p style={{ fontSize: '0.85rem', margin: 0, padding: '1rem', border: '1px solid var(--hairline)' }}>
+                Your voucher covers this order in full. No payment is needed.
+              </p>
+            ) : (
             <div>
               <h3 style={{ fontSize: '0.8rem', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '0.75rem', color: 'var(--muted)' }}>
                 2. Payment Method
@@ -705,18 +704,13 @@ export function CheckoutModal({
                     <input
                       type="text"
                       name="referenceNumber"
-                      placeholder="Bank Reference / Transaction No."
+                      placeholder="Bank reference / transaction no. (required)"
+                      required={total > 0}
+                      inputMode="numeric"
                       value={formData.referenceNumber}
                       onChange={handleChange}
                       style={inputStyle}
                     />
-                    <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                      <span style={{ padding: '0.4rem 0.75rem', background: '#eeeeee', border: '1px solid var(--hairline)', borderRadius: '3px', color: 'var(--ink)' }}>
-                        {receiptName ? 'Change Receipt' : 'Attach Proof of Payment (Optional)'}
-                      </span>
-                      <input type="file" accept="image/*" onChange={handleFileChange} style={{ display: 'none' }} />
-                      {receiptName && <span style={{ fontSize: '0.72rem', color: 'var(--ink)' }}>{receiptName}</span>}
-                    </label>
                   </div>
                 </div>
               )}
@@ -823,23 +817,19 @@ export function CheckoutModal({
                     <input
                       type="text"
                       name="referenceNumber"
-                      placeholder="GCash Reference No. (13 digits)"
+                      placeholder="GCash reference no. — 13 digits (required)"
+                      required={total > 0}
+                      inputMode="numeric"
                       value={formData.referenceNumber}
                       onChange={handleChange}
                       maxLength={20}
                       style={inputStyle}
                     />
-                    <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                      <span style={{ padding: '0.4rem 0.75rem', background: '#eeeeee', border: '1px solid var(--hairline)', borderRadius: '3px', color: 'var(--ink)' }}>
-                        {receiptName ? 'Change Receipt' : 'Attach Receipt Screenshot (Optional)'}
-                      </span>
-                      <input type="file" accept="image/*" onChange={handleFileChange} style={{ display: 'none' }} />
-                      {receiptName && <span style={{ fontSize: '0.72rem', color: 'var(--ink)' }}>{receiptName}</span>}
-                    </label>
                   </div>
                 </div>
               )}
             </div>
+            )}
 
             {submitError && (
               <p role="alert" style={{ color: '#C8102E', fontSize: '0.8rem', margin: 0 }}>
@@ -864,7 +854,7 @@ export function CheckoutModal({
                 marginTop: '0.5rem',
               }}
             >
-              Pay {formatPrice(total)}
+              {total > 0 ? `Place order — ${formatPrice(total)}` : 'Place order — no payment due'}
             </button>
           </form>
         )}

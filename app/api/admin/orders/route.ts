@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { kvConfigured } from '@/lib/server/kv'
 import { getOrder, isAdmin, listOrders, saveOrder, type OrderStatus } from '@/lib/server/orders'
 import { consumeVoucher, findVoucher } from '@/lib/server/vouchers'
+import { sendOrderEmail, type EmailKind } from '@/lib/server/email'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,7 +33,8 @@ export async function PATCH(req: Request) {
   const denied = guard(req)
   if (denied) return denied
   try {
-    const { id, status, verifyPayment } = await req.json()
+    const { id, status, verifyPayment, resend } = await req.json()
+    let emailKind: EmailKind | null = null
     const order = typeof id === 'string' ? await getOrder(id) : null
     if (!order) return NextResponse.json({ success: false, error: 'Order not found.' }, { status: 404 })
     if (!STATUSES.includes(status)) {
@@ -59,12 +61,27 @@ export async function PATCH(req: Request) {
         )
       }
       order.paymentVerified = true
+      emailKind = 'payment-confirmed'
+    }
+    if (status !== order.status) {
+      if (status === 'Preparing Shipment') emailKind = 'preparing'
+      if (status === 'Delivered') emailKind = 'delivered'
     }
     order.status = status
+    // resend: true re-sends the latest update email (used when an earlier send failed).
+    if (!emailKind && resend === true) emailKind = latestKind(order)
+    if (emailKind) order.emails = [...(order.emails ?? []), await sendOrderEmail(emailKind, order)]
     await saveOrder(order)
     return NextResponse.json({ success: true, order })
   } catch (error) {
     console.error('Admin order update error:', error)
     return NextResponse.json({ success: false, error: 'Could not update the order.' }, { status: 500 })
   }
+}
+
+function latestKind(order: { status: OrderStatus; paymentVerified: boolean; total: number }): EmailKind {
+  if (order.status === 'Delivered') return 'delivered'
+  if (order.status === 'Preparing Shipment') return 'preparing'
+  if (order.paymentVerified && order.total > 0) return 'payment-confirmed'
+  return 'received'
 }

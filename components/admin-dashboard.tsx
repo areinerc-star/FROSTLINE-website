@@ -1,7 +1,18 @@
 'use client'
 
-import { useState } from 'react'
-import { OrderRecord } from './account-modal'
+import { useEffect, useMemo, useState } from 'react'
+import type { OrderRecord } from './account-modal'
+import s from './admin-dashboard.module.css'
+
+type Status = OrderRecord['status']
+
+export interface AdminEmailLog {
+  kind: 'received' | 'payment-confirmed' | 'preparing' | 'delivered'
+  to: string
+  ok: boolean
+  at: number
+  error?: string
+}
 
 export interface AdminOrderRecord extends OrderRecord {
   items: (OrderRecord['items'][number] & { size?: string; color?: string; fabric?: string })[]
@@ -9,408 +20,323 @@ export interface AdminOrderRecord extends OrderRecord {
   customerEmail: string
   address: string
   city: string
+  postalCode?: string
+  createdAt?: number
   referenceNumber?: string
-  receiptName?: string
-  // Set on orders saved by the server checkout
   voucherCode?: string
   discount?: number
   paymentVerified?: boolean
+  emails?: AdminEmailLog[]
+}
+
+export interface UpdateResult {
+  ok: boolean
+  error?: string
+  order?: AdminOrderRecord
 }
 
 interface AdminDashboardProps {
-  isOpen: boolean
-  onClose: () => void
   orders: AdminOrderRecord[]
   error?: string
-  onUpdateOrderStatus: (orderId: string, newStatus: OrderRecord['status'], note?: string) => void
+  onUpdate: (orderId: string, status: Status, opts?: { resend?: boolean }) => Promise<UpdateResult>
 }
 
-export function AdminDashboard({
-  isOpen,
-  onClose,
-  orders,
-  error,
-  onUpdateOrderStatus,
-}: AdminDashboardProps) {
-  const [emailNotification, setEmailNotification] = useState<string | null>(null)
-  const [filterStatus, setFilterStatus] = useState<string>('all')
+type Filter = 'all' | 'awaiting' | 'to-prepare' | 'preparing' | 'delivered'
 
-  if (!isOpen) return null
+const peso = (n: number) => '₱' + n.toLocaleString('en-PH')
+const needsPayment = (o: AdminOrderRecord) => o.total > 0 && o.paymentVerified !== true
+const createdAt = (o: AdminOrderRecord) => o.createdAt ?? (Date.parse(o.date) || 0)
 
-  const totalRevenue = orders.reduce((sum, o) => sum + o.total, 0)
-  const pendingCount = orders.filter(needsPaymentConfirmation).length
+const EMAIL_NAMES: Record<AdminEmailLog['kind'], string> = {
+  received: 'order received',
+  'payment-confirmed': 'payment confirmed',
+  preparing: 'being prepared',
+  delivered: 'delivered',
+}
 
-  const handleStatusChange = (order: AdminOrderRecord, nextStatus: OrderRecord['status']) => {
-    onUpdateOrderStatus(order.id, nextStatus)
+function filterOf(o: AdminOrderRecord): Exclude<Filter, 'all'> {
+  if (needsPayment(o)) return 'awaiting'
+  if (o.status === 'Delivered') return 'delivered'
+  if (o.status === 'Preparing Shipment') return 'preparing'
+  return 'to-prepare'
+}
 
-    if (nextStatus === 'Processing') return
+export function AdminDashboard({ orders, error, onUpdate }: AdminDashboardProps) {
+  const [filter, setFilter] = useState<Filter>('all')
+  const [oldestFirst, setOldestFirst] = useState(false)
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ head: string; body: string } | null>(null)
 
-    // Trigger simulated email notification popover
-    setEmailNotification(
-      `[EMAIL SENT] to ${order.customerEmail}:\n\n"Subject: Order #${order.id} Status Update\nDear ${order.customerName}, your FROSTLINE order status has been updated to: ${nextStatus.toUpperCase()}."`
-    )
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 6000)
+    return () => clearTimeout(t)
+  }, [toast])
 
-    setTimeout(() => {
-      setEmailNotification(null)
-    }, 4500)
+  const firstOrderId = useMemo(
+    () => [...orders].sort((a, b) => createdAt(a) - createdAt(b))[0]?.id,
+    [orders]
+  )
+
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: orders.length, awaiting: 0, 'to-prepare': 0, preparing: 0, delivered: 0 }
+    for (const o of orders) c[filterOf(o)]++
+    return c
+  }, [orders])
+
+  const confirmedRevenue = orders.filter((o) => !needsPayment(o)).reduce((sum, o) => sum + o.total, 0)
+  const awaitingAmount = orders.filter(needsPayment).reduce((sum, o) => sum + o.total, 0)
+  const toShip = counts['to-prepare'] + counts.preparing
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return orders
+      .filter((o) => filter === 'all' || filterOf(o) === filter)
+      .filter(
+        (o) =>
+          !q ||
+          [o.id, o.customerName, o.customerEmail, o.referenceNumber, o.city].some((v) => v?.toLowerCase().includes(q))
+      )
+      .sort((a, b) => (oldestFirst ? createdAt(a) - createdAt(b) : createdAt(b) - createdAt(a)))
+  }, [orders, filter, query, oldestFirst])
+
+  const act = async (o: AdminOrderRecord, status: Status, resend = false) => {
+    setBusy(o.id)
+    const res = await onUpdate(o.id, status, { resend })
+    setBusy(null)
+    if (!res.ok) {
+      setToast({ head: 'Not saved', body: res.error || 'Something went wrong. Try again.' })
+      return
+    }
+    const before = o.emails?.length ?? 0
+    const latest = res.order?.emails && res.order.emails.length > before ? res.order.emails[res.order.emails.length - 1] : null
+    if (!latest) setToast({ head: 'Saved', body: `Order ${o.id} updated.` })
+    else if (latest.ok) setToast({ head: 'Saved · email sent', body: `${o.customerName || 'The customer'} was emailed at ${latest.to}.` })
+    else setToast({ head: 'Saved · email NOT sent', body: latest.error || 'The email could not be sent.' })
   }
 
-  const filteredOrders = orders.filter((o) => {
-    if (filterStatus === 'all') return true
-    if (filterStatus === 'pending-payment') return needsPaymentConfirmation(o)
-    return o.status === filterStatus
-  })
+  const tabs: { id: Filter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'awaiting', label: 'Awaiting payment' },
+    { id: 'to-prepare', label: 'To prepare' },
+    { id: 'preparing', label: 'Preparing' },
+    { id: 'delivered', label: 'Delivered' },
+  ]
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 400,
-        background: 'rgba(0, 0, 0, 0.85)',
-        backdropFilter: 'blur(10px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '1rem',
-        fontFamily: 'inherit',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      {/* Toast Email Alert */}
-      {emailNotification && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '24px',
-            right: '24px',
-            zIndex: 500,
-            background: '#111111',
-            color: '#FFFFFF',
-            border: '1px solid #FF2E00',
-            padding: '1.2rem 1.5rem',
-            borderRadius: '4px',
-            boxShadow: '0 12px 32px rgba(255, 46, 0, 0.25)',
-            maxWidth: '400px',
-            whiteSpace: 'pre-line',
-            fontSize: '0.82rem',
-            fontWeight: 600,
-            lineHeight: 1.5,
-          }}
-        >
-          {emailNotification}
-        </div>
-      )}
-
-      <div
-        style={{
-          background: '#0A0A0A',
-          color: '#FFFFFF',
-          width: 'min(960px, 95vw)',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          borderRadius: '4px',
-          border: '1px solid #262626',
-          boxShadow: '0 30px 60px rgba(0, 0, 0, 0.8)',
-          padding: 'clamp(1.5rem, 4vw, 2.5rem)',
-          position: 'relative',
-        }}
-      >
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          style={{
-            position: 'absolute',
-            top: '1.25rem',
-            right: '1.25rem',
-            fontSize: '1.6rem',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            color: '#888888',
-            transition: 'color 0.2s',
-          }}
-          aria-label="Close admin dashboard"
-        >
-          &times;
-        </button>
-
-        {/* Dashboard Header */}
-        <div style={{ borderBottom: '1px solid #262626', paddingBottom: '1.25rem', marginBottom: '1.75rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <img
-            src="/FROSTLINEwhiteLOGOonly.png"
-            alt="Frostline Icon"
-            style={{ height: '36px', width: 'auto', objectFit: 'contain' }}
-          />
+    <div className={s.root}>
+      <header className={s.header}>
+        <div className={s.titleRow}>
+          <img src="/FROSTLINEwhiteLOGOonly.png" alt="" className={s.mark} />
           <div>
-            <div style={{ fontSize: '0.7rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: '#FF2E00', fontWeight: 800 }}>
-              FROSTLINE MERCHANT ADMIN CONTROL
-            </div>
-            <h2 style={{ fontSize: '1.4rem', fontWeight: 800, letterSpacing: '-0.01em', textTransform: 'uppercase', marginTop: '0.15rem', color: '#FFFFFF' }}>
-              TRANSACTIONS & PAYMENT VERIFICATION
-            </h2>
+            <div className={s.eyebrow}>FROSTLINE PH · Merchant portal</div>
+            <h1 className={s.title}>Orders</h1>
           </div>
         </div>
+        <p className={s.headerNote}>Confirm every payment before a single piece is prepared.</p>
+      </header>
 
-        {/* Analytics Summary Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-          <div style={cardStyle}>
-            <div style={cardLabelStyle}>TOTAL ORDERS</div>
-            <div style={cardValueStyle}>{orders.length}</div>
-          </div>
-          <div style={cardStyle}>
-            <div style={cardLabelStyle}>TOTAL REVENUE</div>
-            <div style={{ ...cardValueStyle, color: '#FFFFFF' }}>₱{totalRevenue.toLocaleString()}</div>
-          </div>
-          <div style={cardStyle}>
-            <div style={cardLabelStyle}>PENDING VERIFICATION</div>
-            <div style={{ ...cardValueStyle, color: '#FF2E00' }}>{pendingCount}</div>
-          </div>
+      <section className={s.stats} aria-label="Summary">
+        <div className={s.stat}>
+          <div className={s.eyebrow}>Orders</div>
+          <div className={s.statValue}>{orders.length}</div>
+          <div className={s.statSub}>{counts.delivered} delivered</div>
         </div>
-
-        {/* Filter Controls */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <h3 style={{ fontSize: '0.9rem', fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            CUSTOMER TRANSACTIONS ({filteredOrders.length})
-          </h3>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            {[
-              { id: 'all', label: 'All' },
-              { id: 'pending-payment', label: 'Pending Payment' },
-              { id: 'Processing', label: 'New Orders' },
-              { id: 'Preparing Shipment', label: 'Preparing' },
-              { id: 'Delivered', label: 'Delivered' },
-            ].map((st) => (
-              <button
-                key={st.id}
-                onClick={() => setFilterStatus(st.id)}
-                style={{
-                  padding: '0.45rem 0.85rem',
-                  borderRadius: '2px',
-                  border: filterStatus === st.id ? '1px solid #FFFFFF' : '1px solid #262626',
-                  background: filterStatus === st.id ? '#FFFFFF' : '#141414',
-                  color: filterStatus === st.id ? '#000000' : '#888888',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.08em',
-                  textTransform: 'uppercase',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                }}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
+        <div className={s.stat}>
+          <div className={s.eyebrow}>Confirmed revenue</div>
+          <div className={s.statValue}>{peso(confirmedRevenue)}</div>
+          <div className={s.statSub}>paid and verified</div>
         </div>
+        <div className={`${s.stat} ${counts.awaiting > 0 ? s.statAlert : ''}`}>
+          <div className={s.eyebrow}>Awaiting payment</div>
+          <div className={s.statValue}>{counts.awaiting}</div>
+          <div className={s.statSub}>{counts.awaiting > 0 ? `${peso(awaitingAmount)} to check` : 'nothing to check'}</div>
+        </div>
+        <div className={s.stat}>
+          <div className={s.eyebrow}>To ship</div>
+          <div className={s.statValue}>{toShip}</div>
+          <div className={s.statSub}>{counts.preparing} being prepared</div>
+        </div>
+      </section>
 
-        {error && (
-          <p role="alert" style={{ color: '#FF8B73', marginBottom: '1rem', fontSize: '0.85rem' }}>{error}</p>
-        )}
-
-        {/* Transactions Table / List */}
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          {filteredOrders.length === 0 ? (
-            <div style={{ padding: '3.5rem 1rem', textAlign: 'center', color: '#666666', border: '1px dashed #262626', borderRadius: '4px', fontSize: '0.85rem' }}>
-              No transactions found under this filter. When customers place an order, it will appear here in real time!
-            </div>
-          ) : (
-            filteredOrders.map((ord) => (
-              <div
-                key={ord.id}
-                style={{
-                  background: '#141414',
-                  border: '1px solid #262626',
-                  borderRadius: '4px',
-                  padding: '1.35rem',
-                  display: 'grid',
-                  gap: '1rem',
-                }}
-              >
-                {/* Order Top Bar */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <div>
-                    <span style={{ fontSize: '1rem', fontWeight: 800, letterSpacing: '0.04em', color: '#FFFFFF' }}>
-                      ORDER #{ord.id}
-                    </span>
-                    <span style={{ fontSize: '0.78rem', color: '#888888', marginLeft: '0.75rem' }}>
-                      {ord.date}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span
-                      style={{
-                        padding: '4px 12px',
-                        borderRadius: '2px',
-                        fontSize: '0.7rem',
-                        fontWeight: 800,
-                        letterSpacing: '0.08em',
-                        textTransform: 'uppercase',
-                        background:
-                          ord.status === 'Delivered'
-                            ? '#FFFFFF'
-                            : ord.status === 'Preparing Shipment'
-                            ? '#1E3A8A'
-                            : '#FF2E00',
-                        color:
-                          ord.status === 'Delivered'
-                            ? '#000000'
-                            : ord.status === 'Preparing Shipment'
-                            ? '#FFFFFF'
-                            : '#FFFFFF',
-                      }}
-                    >
-                      {ord.status}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Customer Details & Payment Info Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', background: '#0A0A0A', padding: '1rem', borderRadius: '4px', border: '1px solid #1F1F1F', fontSize: '0.82rem' }}>
-                  <div>
-                    <div style={{ color: '#666666', fontSize: '0.68rem', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 800, marginBottom: '0.2rem' }}>Customer</div>
-                    <div style={{ fontWeight: 700, color: '#FFFFFF' }}>{ord.customerName || 'Guest Customer'}</div>
-                    <div style={{ color: '#AAAAAA', fontSize: '0.78rem' }}>{ord.customerEmail || 'No email provided'}</div>
-                    <div style={{ color: '#888888', marginTop: '0.2rem', fontSize: '0.75rem' }}>{ord.address}, {ord.city}</div>
-                  </div>
-
-                  <div>
-                    <div style={{ color: '#666666', fontSize: '0.68rem', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 800, marginBottom: '0.2rem' }}>Payment Method</div>
-                    <div style={{ fontWeight: 700, color: '#FFFFFF' }}>{ord.paymentMethod}</div>
-                    {ord.referenceNumber && (
-                      <div style={{ color: '#FF2E00', fontFamily: 'monospace', fontWeight: 700, marginTop: '0.2rem', fontSize: '0.8rem' }}>
-                        Ref #: {ord.referenceNumber}
-                      </div>
-                    )}
-                    {ord.receiptName && (
-                      <div style={{ color: '#AAAAAA', fontSize: '0.75rem', marginTop: '0.2rem' }}>
-                        Attached Proof: {ord.receiptName}
-                      </div>
-                    )}
-                  </div>
-
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ color: '#666666', fontSize: '0.68rem', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 800, marginBottom: '0.2rem' }}>Total Amount</div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#FFFFFF' }}>₱{ord.total.toLocaleString()}</div>
-                    <div style={{ color: '#888888', fontSize: '0.75rem' }}>{ord.items?.length ?? 0} item(s)</div>
-                    {ord.voucherCode && (
-                      <div style={{ color: '#AAAAAA', fontSize: '0.75rem', marginTop: '0.2rem' }}>
-                        Voucher <span style={{ fontFamily: 'monospace' }}>{ord.voucherCode}</span> −₱{(ord.discount ?? 0).toLocaleString()}
-                      </div>
-                    )}
-                    {ord.paymentVerified !== undefined && (
-                      <div style={{ color: ord.paymentVerified ? '#FFFFFF' : '#FF2E00', fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', marginTop: '0.2rem' }}>
-                        {ord.total === 0 ? 'No payment due' : ord.paymentVerified ? 'Payment confirmed' : 'Awaiting payment confirmation'}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div style={{ background: '#0A0A0A', padding: '1rem', borderRadius: '4px', border: '1px solid #1F1F1F' }}>
-                  <h4 style={cardLabelStyle}>Ordered Items</h4>
-                  {ord.items?.length ? (
-                    <ul style={{ listStyle: 'none', padding: 0, margin: '0.65rem 0 0', display: 'grid', gap: '0.65rem' }}>
-                      {ord.items.map((item, index) => (
-                        <li key={index} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem 1rem', paddingTop: '0.65rem', borderTop: '1px solid #262626', fontSize: '0.82rem' }}>
-                          <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                            <div style={{ fontWeight: 700 }}>{item.name || 'Unnamed product'}</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.9rem', color: '#AAAAAA', fontSize: '0.75rem' }}>
-                              {item.size && <span>Size: {item.size}</span>}
-                              {item.color && <span>Color: {item.color}</span>}
-                              {item.fabric && <span>Fabric: {item.fabric}</span>}
-                            </div>
-                          </div>
-                          {typeof item.price === 'number' && <span>₱{item.price.toLocaleString()}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p style={{ color: '#AAAAAA', fontSize: '0.82rem', marginTop: '0.65rem' }}>No item details were saved for this order.</p>
-                  )}
-                </div>
-
-                {/* Status Advancement & Accept Action Bar */}
-                <div style={{ borderTop: '1px solid #262626', paddingTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.85rem' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#888888', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                    {needsPaymentConfirmation(ord)
-                      ? 'Match the order amount and reference with your receiving account before confirming.'
-                      : 'Update order status'}
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    {needsPaymentConfirmation(ord) && (
-                      <button
-                        onClick={() => handleStatusChange(ord, 'Processing')}
-                        style={actionBtnStyle(true)}
-                      >
-                        Confirm Payment Received
-                      </button>
-                    )}
-                    <button
-                      disabled={needsPaymentConfirmation(ord)}
-                      onClick={() => handleStatusChange(ord, 'Preparing Shipment')}
-                      style={actionBtnStyle(ord.status === 'Preparing Shipment')}
-                    >
-                      Mark Preparing
-                    </button>
-                    <button
-                      disabled={needsPaymentConfirmation(ord)}
-                      onClick={() => handleStatusChange(ord, 'Delivered')}
-                      style={actionBtnStyle(ord.status === 'Delivered')}
-                    >
-                      Mark Shipped & Arrived
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
+      <div className={s.toolbar}>
+        <div className={s.tabs} role="tablist" aria-label="Filter orders">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={filter === t.id}
+              className={`${s.tab} ${filter === t.id ? s.tabActive : ''}`}
+              onClick={() => setFilter(t.id)}
+            >
+              {t.label}
+              <span className={s.count}>{counts[t.id]}</span>
+            </button>
+          ))}
+        </div>
+        <div className={s.tools}>
+          <input
+            className={s.search}
+            type="search"
+            placeholder="Search name, email, order, ref"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search orders"
+          />
+          <div className={s.sort} role="group" aria-label="Sort">
+            <button aria-pressed={!oldestFirst} onClick={() => setOldestFirst(false)}>Newest</button>
+            <button aria-pressed={oldestFirst} onClick={() => setOldestFirst(true)}>Oldest</button>
+          </div>
         </div>
       </div>
+
+      {error && <p role="alert" className={s.alert}>{error}</p>}
+
+      <div className={s.list}>
+        {visible.length === 0 ? (
+          <div className={s.empty}>{orders.length === 0 ? 'No orders yet.' : 'No orders match this view.'}</div>
+        ) : (
+          visible.map((o) => (
+            <OrderRow
+              key={o.id}
+              order={o}
+              isFirst={o.id === firstOrderId}
+              busy={busy === o.id}
+              onAct={(status, resend) => act(o, status, resend)}
+            />
+          ))
+        )}
+      </div>
+
+      {toast && (
+        <div className={s.toast} role="status">
+          <div className={s.toastHead}>{toast.head}</div>
+          {toast.body}
+        </div>
+      )}
     </div>
   )
 }
 
-function needsPaymentConfirmation(order: AdminOrderRecord): boolean {
-  return order.total > 0 && order.paymentVerified !== true
-}
+function OrderRow({
+  order: o,
+  isFirst,
+  busy,
+  onAct,
+}: {
+  order: AdminOrderRecord
+  isFirst: boolean
+  busy: boolean
+  onAct: (status: Status, resend?: boolean) => void
+}) {
+  const unpaid = needsPayment(o)
+  const paidStepDone = !unpaid
+  const steps = [
+    { label: 'Placed', done: true },
+    { label: o.total === 0 ? 'Voucher — no payment' : 'Payment confirmed', done: paidStepDone },
+    { label: 'Preparing', done: o.status === 'Preparing Shipment' || o.status === 'Delivered' },
+    { label: 'Delivered', done: o.status === 'Delivered' },
+  ]
+  const nowIndex = steps.findIndex((st) => !st.done)
 
-const cardStyle: React.CSSProperties = {
-  background: '#141414',
-  border: '1px solid #262626',
-  padding: '1.25rem',
-  borderRadius: '4px',
-}
+  const next: { label: string; status: Status } | null = unpaid
+    ? { label: `Confirm ${peso(o.total)} received`, status: 'Processing' }
+    : o.status === 'Processing'
+      ? { label: 'Start preparing', status: 'Preparing Shipment' }
+      : o.status === 'Preparing Shipment'
+        ? { label: 'Mark delivered', status: 'Delivered' }
+        : null
 
-const cardLabelStyle: React.CSSProperties = {
-  fontSize: '0.68rem',
-  letterSpacing: '0.12em',
-  textTransform: 'uppercase',
-  color: '#888888',
-  fontWeight: 800,
-}
+  const lastEmail = o.emails?.[o.emails.length - 1]
 
-const cardValueStyle: React.CSSProperties = {
-  fontSize: '1.6rem',
-  fontWeight: 900,
-  marginTop: '0.25rem',
-  color: '#FFFFFF',
-  letterSpacing: '-0.02em',
-}
+  return (
+    <article className={`${s.order} ${unpaid ? s.orderNeedsPay : ''}`} aria-label={`Order ${o.id}`}>
+      <div>
+        <div className={s.orderId}>#{o.id}</div>
+        <div className={s.orderDate}>{o.date}</div>
+        {isFirst && <span className={s.firstBadge}>First order</span>}
+        <ol className={s.track}>
+          {steps.map((st, i) => (
+            <li key={st.label} className={`${s.step} ${st.done ? s.stepDone : ''} ${i === nowIndex ? s.stepNow : ''}`}>
+              <span className={s.dot} aria-hidden="true" />
+              <span>
+                {st.label}
+                <span className="sr-only">{st.done ? ' (done)' : i === nowIndex ? ' (next)' : ''}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
 
-const actionBtnStyle = (isActive: boolean): React.CSSProperties => ({
-  padding: '0.5rem 0.9rem',
-  borderRadius: '2px',
-  border: isActive ? '1px solid #FF2E00' : '1px solid #333333',
-  background: isActive ? '#FF2E00' : '#0A0A0A',
-  color: '#FFFFFF',
-  fontSize: '0.72rem',
-  fontWeight: 800,
-  letterSpacing: '0.08em',
-  textTransform: 'uppercase',
-  cursor: 'pointer',
-  transition: 'all 0.2s',
-})
+      <div>
+        <span className={s.label}>Customer</span>
+        <div className={s.name}>{o.customerName || 'No name given'}</div>
+        <div className={s.subtle}>{o.customerEmail || 'No email given'}</div>
+        <div className={s.subtle}>{[o.address, o.city, o.postalCode].filter(Boolean).join(', ')}</div>
+
+        <ul className={s.items}>
+          {o.items?.length ? (
+            o.items.map((it, i) => (
+              <li key={i} className={s.item}>
+                <span>
+                  {it.name}
+                  <span className={s.itemMeta}>
+                    {[it.size && ` · ${it.size}`, it.color && ` · ${it.color}`, it.fabric && ` · ${it.fabric}`].filter(Boolean).join('')}
+                  </span>
+                </span>
+                <span>{peso(it.price)}</span>
+              </li>
+            ))
+          ) : (
+            <li className={s.item}><span className={s.missing}>No item details saved.</span></li>
+          )}
+        </ul>
+      </div>
+
+      <div className={s.payBlock}>
+        <div>
+          <span className={s.label}>Total</span>
+          <div className={s.total}>{peso(o.total)}</div>
+          {o.voucherCode && (
+            <div className={s.subtle}>
+              Voucher {o.voucherCode} · −{peso(o.discount ?? 0)}
+            </div>
+          )}
+        </div>
+        <div>
+          <span className={s.label}>Payment</span>
+          <div>{o.total === 0 ? 'Covered by voucher' : o.paymentMethod}</div>
+          {o.total > 0 &&
+            (o.referenceNumber ? <span className={s.ref}>Ref {o.referenceNumber}</span> : <div className={s.missing}>No reference given</div>)}
+        </div>
+        <div className={s.emailLine}>
+          <span className={s.label} style={{ margin: 0 }}>Email</span>
+          {!lastEmail ? (
+            <span>none sent yet</span>
+          ) : lastEmail.ok ? (
+            <span>“{EMAIL_NAMES[lastEmail.kind]}” sent {new Date(lastEmail.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</span>
+          ) : (
+            <span className={s.emailBad} title={lastEmail.error}>
+              “{EMAIL_NAMES[lastEmail.kind]}” not sent{lastEmail.error?.includes('not set up') ? ' — email not set up' : ''}
+            </span>
+          )}
+        </div>
+        <div className={s.actions}>
+          {next ? (
+            <button className={s.primary} disabled={busy} onClick={() => onAct(next.status)}>
+              {busy ? 'Saving…' : next.label}
+            </button>
+          ) : (
+            <span className={s.done}>Complete</span>
+          )}
+          {o.customerEmail && (
+            <button className={s.secondary} disabled={busy} onClick={() => onAct(o.status, true)} title="Send the latest status email again">
+              {lastEmail && !lastEmail.ok ? 'Retry email' : 'Resend email'}
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  )
+}

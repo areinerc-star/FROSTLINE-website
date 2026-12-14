@@ -3,6 +3,7 @@
 import { randomInt, timingSafeEqual } from 'crypto'
 import { kv } from './kv'
 import type { QuoteLine } from './pricing'
+import type { EmailLogEntry } from './email'
 
 export type OrderStatus = 'Processing' | 'Preparing Shipment' | 'Delivered'
 
@@ -25,6 +26,7 @@ export interface StoredOrder {
   voucherCode?: string
   paymentVerified: boolean // true once you verify the payment in /admin (or the total was ₱0)
   status: OrderStatus
+  emails?: EmailLogEntry[] // every customer email attempt, newest last
 }
 
 const ORDER_INDEX = 'orders'

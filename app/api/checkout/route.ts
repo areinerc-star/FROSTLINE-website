@@ -3,6 +3,7 @@ import { buildQuote } from '@/lib/server/pricing'
 import { kvConfigured } from '@/lib/server/kv'
 import { consumeVoucher, holdVoucher } from '@/lib/server/vouchers'
 import { newOrderId, saveOrder, type StoredOrder } from '@/lib/server/orders'
+import { sendNewOrderAlert, sendOrderEmail } from '@/lib/server/email'
 
 // Card payments are switched off until PayMongo is connected.
 const PAYMENT_LABELS: Record<string, string> = {
@@ -30,8 +31,21 @@ export async function POST(req: Request) {
     if (!result.ok) return NextResponse.json({ success: false, error: result.error }, { status: result.status })
     const quote = result.quote
 
+    // A paid order needs the GCash / bank reference so the payment can be matched in /admin.
+    const referenceNumber = field(body.referenceNumber, 40)
+    if (quote.total > 0 && referenceNumber.replace(/\D/g, '').length < 6) {
+      return NextResponse.json(
+        { success: false, error: 'Please enter the reference number from your GCash or bank receipt.' },
+        { status: 400 }
+      )
+    }
+
     const storeReady = kvConfigured()
-    const orderId = storeReady ? await newOrderId() : 'FRL-' + Math.floor(100000 + Math.random() * 900000)
+    if (!storeReady) {
+      // Never take an order that cannot be saved: it would be lost.
+      return NextResponse.json({ success: false, error: 'Checkout is unavailable right now. Please try again shortly.' }, { status: 503 })
+    }
+    const orderId = await newOrderId()
 
     // Hold the voucher for this order. It only counts as used once the order is paid.
     if (quote.voucher && !(await holdVoucher(quote.voucher, orderId))) {
@@ -57,8 +71,9 @@ export async function POST(req: Request) {
       address: field(body.address, 300),
       city: field(body.city),
       postalCode: field(body.postalCode, 20),
-      paymentMethod: PAYMENT_LABELS[paymentMethod],
-      referenceNumber: field(body.referenceNumber, 40) || undefined,
+      // A fully discounted order is not paid by GCash or bank, so it is not labelled as one.
+      paymentMethod: quote.total === 0 ? 'Voucher (no payment due)' : PAYMENT_LABELS[paymentMethod],
+      referenceNumber: quote.total > 0 ? referenceNumber : undefined,
       items: quote.lines,
       subtotal: quote.subtotal,
       shipping: quote.shipping,
@@ -68,7 +83,12 @@ export async function POST(req: Request) {
       paymentVerified,
       status: 'Processing',
     }
-    if (storeReady) await saveOrder(order)
+    await saveOrder(order)
+
+    // Confirmation to the customer + alert to the store. Email trouble never blocks the order.
+    const [sent] = await Promise.all([sendOrderEmail('received', order), sendNewOrderAlert(order)])
+    order.emails = [sent]
+    await saveOrder(order).catch((e) => console.error('Could not save email log:', e))
 
     const response = {
       success: true,
@@ -79,6 +99,7 @@ export async function POST(req: Request) {
       total: quote.total,
       voucherCode: quote.voucher?.code ?? null,
       paymentVerified,
+      emailSent: sent.ok,
     }
 
     // PayMongo GCash (only when PAYMONGO_SECRET_KEY is set). PayMongo needs at least ₱1, so ₱0 orders skip it.
