@@ -317,8 +317,7 @@
   width: 54px;
   height: 72px;
   object-fit: cover;
-  object-position: center 20%;
-  background: #161616;
+  background: #ffffff;
   flex: none;
   display: block;
 }
