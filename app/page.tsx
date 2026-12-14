@@ -12,7 +12,7 @@ import { Footer } from '@/components/footer'
 import { CartDrawer } from '@/components/cart-drawer'
 import { CheckoutModal } from '@/components/checkout-modal'
 import { AccountModal, UserProfile, OrderRecord } from '@/components/account-modal'
-import { AdminDashboard, AdminOrderRecord } from '@/components/admin-dashboard'
+import type { AdminOrderRecord } from '@/components/admin-dashboard'
 import { ScrollObserver } from '@/components/scroll-observer'
 import { ProductModal } from '@/components/product-modal'
 import { GRID_PRODUCTS, GridProduct } from '@/components/shop-grid'
@@ -24,7 +24,6 @@ export default function Page() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false)
   const [isAccountOpen, setIsAccountOpen] = useState(false)
-  const [isAdminOpen, setIsAdminOpen] = useState(false)
   const [isCurtainOpen, setIsCurtainOpen] = useState(false)
   // Product opened from a direct link: /?product=<SKU> (the only way to reach the test items)
   const [linkedProduct, setLinkedProduct] = useState<GridProduct | null>(null)
@@ -105,14 +104,6 @@ export default function Page() {
     })
   }
 
-  const handleUpdateOrderStatus = (orderId: string, newStatus: OrderRecord['status']) => {
-    setOrders((prev) => {
-      const updated = prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
-      localStorage.setItem('frostline_orders', JSON.stringify(updated))
-      return updated
-    })
-  }
-
   const handleAddToCart = (product: Product) => {
     setCart((prev) => [...prev, product])
     setIsDrawerOpen(true)
@@ -148,7 +139,7 @@ export default function Page() {
         <Editorial />
         <GivingBack />
       </main>
-      <Footer onOpenAdmin={() => setIsAdminOpen(true)} />
+      <Footer />
       <CartDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -172,12 +163,6 @@ export default function Page() {
         onLogout={handleLogout}
         orders={orders}
         onSaveAddress={handleSaveAddress}
-      />
-      <AdminDashboard
-        isOpen={isAdminOpen}
-        onClose={() => setIsAdminOpen(false)}
-        orders={orders}
-        onUpdateOrderStatus={handleUpdateOrderStatus}
       />
       <ScrollObserver />
       <ProductModal

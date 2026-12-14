@@ -3,9 +3,9 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 
 const SLIDES = [
-  '/images/hero-1.jpg',
-  '/images/hero-2.jpg',
-  '/images/hero-3.jpg',
+  '/images/hero-1.webp',
+  '/images/hero-2.webp',
+  '/images/hero-3.webp',
 ]
 
 interface HeroProps {

@@ -213,7 +213,7 @@ export function ShopGrid({ onAddToCart, onClose, cartCount = 0, onOpenCart }: Sh
 
         {/* Sub-Header Row: ALL PRODUCTS (left) & COLLECTION 01 & 02 / ORGC © 2026 (38) (right) */}
         <div className="shop-grid-subhead">
-          <h1 className="shop-grid-subhead__title">ALL PRODUCTS</h1>
+          <h2 className="shop-grid-subhead__title">ALL PRODUCTS</h2>
           <span className="shop-grid-subhead__meta">
             COLLECTION 01 & 02 / FROSTLINE © 2026 ({GRID_PRODUCTS.length})
           </span>

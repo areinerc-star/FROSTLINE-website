@@ -2,6 +2,7 @@ export function Statement() {
   return (
     <section
       className="statement"
+      id="about"
       aria-label="About Frostline"
       style={{
         position: 'relative',
