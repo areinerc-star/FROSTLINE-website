@@ -529,3 +529,27 @@ body {
   .hero__scroll { display: flex; }
 }
 
+
+/* NEW tag on product cards and the product page (black/white per the brand) */
+.new-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  background: #000000;
+  color: #ffffff;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.7rem;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  padding: 0.4rem 0.6rem 0.38rem;
+  pointer-events: none;
+}
+.new-tag--inline {
+  position: static;
+  display: inline-block;
+  align-self: flex-start;
+  width: max-content;
+  margin-bottom: 0.75rem;
+}

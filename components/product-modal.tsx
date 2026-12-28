@@ -31,6 +31,7 @@ export type ProductWithVariations = GridProduct & {
   colorVariations?: Record<string, ColorVariation>
   description?: string
   fabrics?: string[]
+  isNew?: boolean
 }
 
 // -------------------------------------------------------------
@@ -118,6 +119,7 @@ export const PRODUCT_SIZE_CHART: Record<string, keyof typeof SIZE_CHARTS> = {
   'FRL-CL-SGL': 'singlet',
   'FRL-PJ-SGL': 'singlet',
   'FRL-PH-TNK': 'singlet',
+  'FRL-PH-SLS': 'singlet',
   'FRL-CL-TEE': 'tshirt',
   'FRL-PJ-TEE': 'tshirt',
   'FRL-CL-PLO': 'polo',
@@ -272,6 +274,7 @@ export function ProductModal({
             colorVariations: catalog.colorVariations,
             description: catalog.description,
             fabrics: catalog.fabrics,
+            isNew: catalog.isNew,
           } as ProductWithVariations)
         : merged
 
@@ -607,6 +610,7 @@ export function ProductModal({
             {/* Right Column: Sticky Pinned Info Panel */}
             <div className="product-modal-right-col">
               <div className="product-modal-sticky-panel">
+                {activeProduct.isNew && <span className="new-tag new-tag--inline">NEW</span>}
                 <div className="product-modal-info-header">
                   <h1 className="product-modal-title">{activeProduct.name}</h1>
                   <span className="product-modal-price">{formatPrice(activeProduct.price)}</span>

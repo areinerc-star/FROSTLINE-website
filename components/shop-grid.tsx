@@ -12,6 +12,7 @@ export interface GridProduct extends Product {
   detailImages?: string[]
   colors?: string[]
   breakoutImg?: string
+  isNew?: boolean
 }
 
 // Built from the FROSTLINE catalog (lib/catalog.ts) — edit products there, not here.
@@ -27,6 +28,7 @@ export const GRID_PRODUCTS: GridProduct[] = FROSTLINE_PRODUCTS.map((p, index) =>
     lifestyleImg: p.lifestyleImg,
     detailImages: firstColor ? firstColor.modelPhotos : [],
     colors: Object.keys(p.colorVariations),
+    isNew: p.isNew === true,
   }
 })
 
@@ -37,6 +39,7 @@ const SWATCH_HEX: Record<string, string> = {
   Black: '#121212',
   White: '#FFFFFF',
   Blue: '#1F4FB4',
+  Navy: '#13204A',
 }
 
 function getSwatchHex(sku: string, color: string): string {
@@ -240,6 +243,7 @@ export function ShopGrid({ onAddToCart, onClose, cartCount = 0, onOpenCart }: Sh
               >
                 {/* Image Container with Crossfading Flat + Lifestyle Shots */}
                 <div className="shop-tile__image-wrapper">
+                  {product.isNew && <span className="new-tag">NEW</span>}
                   {/* Flat Product Shot (default) */}
                   <img
                     src={product.flatImg}

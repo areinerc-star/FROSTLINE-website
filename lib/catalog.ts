@@ -24,11 +24,49 @@ export interface CatalogProduct {
   fabrics?: string[]
   // Test items: hidden from the shop grid, homepage and recommendations; reachable only by /?product=<SKU>
   isTest?: boolean
+  // Shows a NEW tag on the shop card, the homepage carousel and the product page
+  isNew?: boolean
 }
 
 export const FABRIC_OPTIONS = ['Quianna', 'Ripstop', 'Pineapple Mesh']
 
 export const FROSTLINE_PRODUCTS: CatalogProduct[] = [
+  // ===== NEW: SEAMLESS PILIPINAS =====
+  {
+    name: 'FROSTLINE Seamless PILIPINAS Singlet',
+    id: 'FRL-PH-SLS',
+    sku: 'FRL-PH-SLS',
+    price: 450,
+    sizes: ['S', 'M', 'L', 'XL', 'XXL'],
+    description: 'NOTHING HOLDING YOU BACK. A seamless singlet for the athletes who carry the country with them, mile after mile. In Red or Navy. WEAR YOUR CONFIDENCE.',
+    fabrics: FABRIC_OPTIONS,
+    isNew: true,
+    // 1. SHOPLIST CARD THUMBNAIL (Shown on Shop Grid & Featured Carousel)
+    flatImg: '/images/products/PH_red-seamless-FRONT.webp',
+    lifestyleImg: '/images/products/PILIPINAS-SEAMLESS_Singlet-red_Front-Hero_1.webp',
+    // 2. COLOR VARIATIONS: front+back mockup on top, then 4 photos in the same order for both colours:
+    //    on-model front, flat lay, fabric detail, extra view (red: back mockup, navy: side view)
+    colorVariations: {
+      Red: {
+        heroImg: '/images/products/PH_red-seamless-THI.webp',
+        modelPhotos: [
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-red_Front-Hero_1.webp',
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-red_Flat-Lay_2.webp',
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-red_Detail_3.webp',
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-red_Back-View_4.webp',
+        ],
+      },
+      Navy: {
+        heroImg: '/images/products/PH_navy-seamless-THI.webp',
+        modelPhotos: [
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-navy_Front-Hero_1.webp',
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-navy_Flat-Lay_3.webp',
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-navy_Detail_4.webp',
+          '/images/products/PILIPINAS-SEAMLESS_Singlet-navy_Side-View_2.webp',
+        ],
+      },
+    },
+  },
   // ===== FROSTLINE =====
   {
     name: 'FROSTLINE Singlet',

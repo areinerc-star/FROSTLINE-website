@@ -12,6 +12,7 @@ export interface CarouselProduct {
   price: number
   flatImg: string
   lifestyleImg: string
+  isNew?: boolean
 }
 
 // Featured items come from the same catalog as the shop grid
@@ -22,6 +23,7 @@ export const FEATURED_ITEMS: CarouselProduct[] = GRID_PRODUCTS.map((p) => ({
   price: p.price,
   flatImg: p.flatImg,
   lifestyleImg: p.lifestyleImg,
+  isNew: p.isNew,
 }))
 
 // Duplicate list for infinite marquee looping
@@ -195,6 +197,7 @@ export function FeaturedCarousel({ onAddToCart }: FeaturedCarouselProps) {
                   onClick={() => handleTileClick(item)}
                 >
                   <div className="product-tile__media">
+                    {item.isNew && <span className="new-tag">NEW</span>}
                     {/* Flat product shot (default) */}
                     <img
                       src={item.flatImg}
