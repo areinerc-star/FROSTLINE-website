@@ -931,23 +931,18 @@ export function ProductModal({
           width: 100%;
         }
 
+        /* Front + back board fills the whole column, edge to edge, on every screen size */
         .product-modal-hero-wrap {
           width: 100%;
-          min-height: clamp(500px, 80vh, 900px);
           background: #f7f8f9;
           overflow: hidden;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 2.5rem 2rem;
+          display: block;
+          border-bottom: 2px solid var(--hairline);
         }
 
         .product-modal-hero-img {
-          max-width: 100%;
-          max-height: calc(100vh - 90px);
-          width: auto;
+          width: 100%;
           height: auto;
-          object-fit: contain;
           display: block;
           animation: productImgFadeIn 350ms ease;
         }
