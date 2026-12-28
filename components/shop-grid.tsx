@@ -443,8 +443,10 @@ export function ShopGrid({ onAddToCart, onClose, cartCount = 0, onOpenCart }: Sh
             inset: 0;
             width: 100%;
             height: 100%;
-            object-fit: contain;
-            padding: 1.25rem;
+            /* Thumbnail fills the whole card, edge to edge */
+            object-fit: cover;
+            object-position: center;
+            padding: 0;
             background: #ffffff;
             opacity: 1;
             transform: scale(1);

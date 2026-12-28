@@ -294,8 +294,8 @@ export function FeaturedCarousel({ onAddToCart }: FeaturedCarouselProps) {
             inset: 0;
             width: 100%;
             height: 100%;
-            object-fit: contain;
-            padding: 1rem;
+            object-fit: cover;
+            padding: 0;
             background: #ffffff;
             opacity: 1;
             transform: scale(1);
